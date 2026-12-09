@@ -85,6 +85,7 @@ ModMock.mount({
   status: state => string,                           // $.ui.status の模擬（StatusLine の e.props.text）
   transcript: { user, assistant, tool: { name, summary, result } }, // 標準の会話行の文言
   desktopPalette: { dark: { bg, surface, text, muted, accent, border }, light: {...} },
+  theme: { style, overrideColorScheme, colors: { inputs: { light, dark } } }, // $.theme.set の値（state => {...} も可）。style と overrideColorScheme を描く
   sites: { AbovePrompt: async ($, e, next) => tree, ... },
 })
 
@@ -97,7 +98,26 @@ ModMock.clients['./x.tsx'] = (props, { Box, Text, h }) => tree // Client の中�
 ModMock.cellWidth(str) // 端末の表示幅（全角 2）
 ```
 
-URL でも表示を指定できる: `?surface=desktop|terminal|both&mode=dark|light&placement=dock|inline|widget|closed&columns=80&fullscreen=1&working=1&scenario=<場面名>`
+URL でも表示を指定できる: `?surface=desktop|terminal|both&mode=dark|light&placement=dock|inline|widget|closed&columns=80&fullscreen=1&working=1&theme=1&scenario=<場面名>`
+
+## テーマの style（`$.theme.set({ style })`）
+
+アプリ版の会話の行だけを変える。長さはすべてポイント（モックでは px）。
+
+| 部分 | 何か | 文字 | 箱 | `rotate` |
+| --- | --- | --- | --- | --- |
+| `Text` | 両方のメッセージの文字 | ✓ | – | – |
+| `Heading` | メッセージの中の見出し | ✓ | – | – |
+| `UserMessage` | ユーザーの吹き出し（規則のリスト 4 個まで） | ✓ | ✓ | ✓ |
+| `AssistantMessage` | 返答の文のまとまり（規則のリスト 4 個まで） | ✓ | ✓ | ✓ |
+| `ToolUse` | ツール行 | `color` `fontFamily` だけ | ✓ | – |
+
+- 文字: `color` `fontFamily`（`['sans' | 'serif' | 'mono' | 'code' | 'cursive']` の 1 つ）`fontSize`(11〜28) `fontWeight`(regular|medium|semibold|bold) `italic` `letterSpacing`(-1〜4) `lineHeight`(12〜48、`fontSize` 以上)
+- 箱: `backgroundColor` `fill` `radius`(0〜64、1 つか 4 つ) `borderColor` `borderWidth`(0〜8) `shadow`(`{ x, y: -16〜16, blur: 0〜32, color }` か `'none'`) `padding` `paddingX` `paddingY` `paddingTop|Right|Bottom|Left`(0〜48)
+- `fill`: `{ gradient: { stops(2〜16), angle(-360〜360), shape(linear|radial), size, repeat } }` か `{ vector: { viewBox(1〜256), paths(1〜64), color, slice(0〜48), size, repeat } }`。`slice` は 9 スライスで、箱の形そのものになる（radius・枠は描かれず、影は輪郭に沿う）
+- 色: 色名（`surface-0〜3` `text-primary|secondary|muted|disabled` `border*` `fill-* / text-* / bg-* / on-* / border-*` の accent・danger・success・warning・pro）、`bg-user-message` などメッセージの 4 色、`#rgb` `rgb()` `hsl()` `transparent`
+- `color` がなく生の `backgroundColor` があると、文字は読みやすいほうの黒か白になる
+- 値は 1,500 個・65,536 文字まで
 
 ## グラフ部品（kit/mod-charts.js）
 

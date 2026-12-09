@@ -201,7 +201,7 @@ mod-mock のキットは、§2〜§5 の多くをそのまま模擬できる。�
 - `Client` のツリーで使えない要素（Svg など。BesidePrompt では Box / Text だけ）（✗）
 - `hover` が効かない置き方: key 付きの Box の外にある、見えない Box 自身に key を付けたツールチップ（⚠）
 
-まだ模擬していないのは、テーマの `style`（影・角丸・グラデーション）。
+テーマの `style`（会話の行の影・角丸・グラデーション・9 スライス・回転）も、`config.theme` に書けばアプリ版の会話の行に描かれ、範囲外の値（✗）と 3:1 未満の文字（⚠）を指摘する。見本は [examples/theme-style.html](../.claude/skills/mod-mock/examples/theme-style.html)。
 
 ## 出典
 

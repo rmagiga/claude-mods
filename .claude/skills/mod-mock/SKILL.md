@@ -52,6 +52,7 @@ Mod の表示を実装する前に、**本物の Mod と同じ書き方（`($, e
 書き方の見本:
 - [examples/usage-dashboard.html](examples/usage-dashboard.html): アプリ版のグラフを一通り並べたダッシュボード（グラフのギャラリーを兼ねる）
 - [examples/html-patterns.html](examples/html-patterns.html): カード・バッジ・ツールチップ・タブ・アコーディオン・ドロップダウン・表・ツリー・カンバンなど HTML でよくある表現を Mod の要素で組む見本（場面で 4 タブを切り替え）
+- [examples/theme-style.html](examples/theme-style.html): テーマの style で会話の行を変える見本（付箋・紙とテープ・グラデーション・色名だけ・失敗例・読めない色）
 - [examples/context-meter.html](examples/context-meter.html): 帯・Pane・BesidePrompt・StatusLine・ToolUse を密度を変えて描き分ける最小例
 
 ### グラフ
@@ -128,6 +129,7 @@ preview_start で name: "mocks"（.claude/launch.json）→ http://localhost:417
 | `scenarios` | `*.test.tsx` で seed する状態（テストの場面にそのまま使う） |
 | `ModMock.clients[module]` | `<Client module="./x.tsx">` の別ファイル |
 | `ModCharts.svg.*` / `ModCharts.text.*` | `mod-charts.js` を `hooks/charts.ts` にコピーし、最後の `root.ModCharts = …` を `export const charts = …` にする |
+| `theme: { style, ... }` | `session.start` で `await $.theme.set({ style, ... })`。style を受け付けないビルドに備えて catch し、style なしで設定し直す |
 
 移したら `scripts/validate-all.ps1` で検証し、README に「サーフェス別の対応表」を書く（検証パネル下の表がそのまま使える）。
 
@@ -142,11 +144,22 @@ preview_start で name: "mocks"（.claude/launch.json）→ http://localhost:417
 - `next(e)` は `await` してからツリーに入れる。
 - 実在のサービスのロゴや名前を模した表示は作らない。
 
+## テーマの style
+
+会話の行（ユーザーの吹き出し・返答・見出し・ツール行）の見た目を変えるなら、`ui.render` で描き直さずに `$.theme.set({ style })` を使う。モックでは `config.theme` に `$.theme.set` へ渡す値をそのまま書く（状態で変えるなら `state => ({ style })`）。見本は [examples/theme-style.html](examples/theme-style.html)。
+
+- アプリ版の会話の行にだけ当たる。ターミナル版は変わらない。ツールバーの「テーマ」で付け外しを比べる（URL は `theme=0|1`）。
+- 範囲外の値（`fontSize` 11〜28、`lineHeight` は 12〜48 のポイント数で `fontSize` 以上、`radius` 0〜64、`rotate` -3〜3、ToolUse に文字の大きさは不可、など）は ✗。実機では `$.theme.set` が throw して何も設定しないので、モックも style を当てずに描く。
+- 文字が下地（背景色・塗りのすべての色）に対して 3:1 未満の規則は ⚠。実機ではその規則だけアプリの色に戻る。
+- 色名（`surface-1` `text-primary` `bg-accent` など）はライト／ダークに追従し、生の色は追従しない。色名の値はモック用の近似。
+- 規則のリスト（UserMessage / AssistantMessage に 4 個まで）を使うと、前のやりとりも描いて 1 行ずつ規則が配られる様子を見せる。
+- `fill` の gradient・vector・`slice`（9 スライス）、`shadow`、`rotate`、`overrideColorScheme` も描く。backdrop の上での見え方、アクセシビリティ設定で外れる様子は模擬しない。
+
 ## モックで表現できないもの
 
 次のものは模擬しない。モックの `description` か、ユーザーへの説明に「実機で確認が必要」と書く。
 
-- `$.theme.set`（約 100 色の colors、会話行の style、backdrop、sound）。アプリ版の色味だけ近づけたいときは `desktopPalette: { dark: { bg, surface, text, muted, accent, border }, light: {...} }` で外枠の色を変えられるが、本物のテーマとは別物。
+- `$.theme.set` のうち colors（約 100 色）・backdrop・sound。会話行の `style` と `overrideColorScheme` は模擬できる（上の「テーマの style」）。アプリ版の色味だけ近づけたいときは `desktopPalette: { dark: { bg, surface, text, muted, accent, border }, light: {...} }` で外枠の色を変えられるが、本物のテーマとは別物。
 - アニメーションの実際の速さ（`$.clock.every`、`$.ui.blit`、invalidate の頻度制限）。モックは静止画の場面で表す。
 - `Client` モジュールの実際の動作（`ModMock.clients` で静止した中身を描くだけ）。
 - `Image`（ターミナルの画像）は alt の箱で表す。

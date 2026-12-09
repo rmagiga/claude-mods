@@ -764,6 +764,304 @@
     return new Proxy(table, { get: (t, k) => (typeof k === 'string' ? (t[k] || token(k, true)) : undefined) })
   }
 
+  // ───────────────────────────── テーマの style（$.theme.set の style） ─────────────────────────────
+  // アプリ版の会話の行（ユーザーの吹き出し・返答・見出し・ツール行）の文字と箱を変える。ui.render は要らない。
+  // 色名（surface-1 など）はアプリのデザイントークン。下の値はモック用の近似で、実機の色とは少し違う。
+
+  const DESIGN = {
+    light: {
+      'surface-0': '#faf9f5', 'surface-1': '#ffffff', 'surface-2': '#f0eee6', 'surface-3': '#e8e6dc',
+      'text-primary': '#1f1e1d', 'text-secondary': '#3d3d3a', 'text-muted': '#73726c', 'text-disabled': '#b0aea5',
+      'fill-primary': '#1f1e1d', 'on-primary': '#ffffff', border: '#e3e0d5', 'border-strong': '#d2cec1', 'border-stronger': '#b8b4a6',
+      'fill-accent': '#c96442', 'text-accent': '#b4532f', 'bg-accent': '#f8e6de', 'on-accent': '#ffffff', 'border-accent': '#e0a48c',
+      'fill-danger': '#c4383f', 'text-danger': '#b02e35', 'bg-danger': '#fbe4e4', 'on-danger': '#ffffff', 'border-danger': '#eba5a8',
+      'fill-success': '#2f8a46', 'text-success': '#2c7a39', 'bg-success': '#e2f2e5', 'on-success': '#ffffff', 'border-success': '#9fd0aa',
+      'fill-warning': '#b8860b', 'text-warning': '#8a5a00', 'bg-warning': '#fbf0d4', 'on-warning': '#1f1e1d', 'border-warning': '#e6c66e',
+      'fill-pro': '#6a5acd', 'text-pro': '#5b4bc4', 'bg-pro': '#ece9fb', 'on-pro': '#ffffff', 'border-pro': '#b9b0ee',
+    },
+    dark: {
+      'surface-0': '#262624', 'surface-1': '#30302e', 'surface-2': '#383835', 'surface-3': '#44443f',
+      'text-primary': '#f5f4ef', 'text-secondary': '#d6d4cc', 'text-muted': '#a6a39b', 'text-disabled': '#6f6d66',
+      'fill-primary': '#f5f4ef', 'on-primary': '#1f1e1d', border: '#3e3d39', 'border-strong': '#4d4c47', 'border-stronger': '#66645d',
+      'fill-accent': '#d97757', 'text-accent': '#e8957a', 'bg-accent': '#4a2c22', 'on-accent': '#1f1e1d', 'border-accent': '#8a4a35',
+      'fill-danger': '#e5484d', 'text-danger': '#ff8a8d', 'bg-danger': '#4a2224', 'on-danger': '#ffffff', 'border-danger': '#8a3a3d',
+      'fill-success': '#46a758', 'text-success': '#7fd18e', 'bg-success': '#1f3a26', 'on-success': '#ffffff', 'border-success': '#3d7a4a',
+      'fill-warning': '#e0a526', 'text-warning': '#f2c461', 'bg-warning': '#3f3218', 'on-warning': '#1f1e1d', 'border-warning': '#8a6a24',
+      'fill-pro': '#8b7cf6', 'text-pro': '#b3a8ff', 'bg-pro': '#2f2a52', 'on-pro': '#ffffff', 'border-pro': '#5a4fb0',
+    },
+  }
+  const MESSAGE_COLORS = ['bg-user-message', 'text-user-message', 'bg-assistant-message', 'text-assistant-message']
+  const STYLE_FONTS = { sans: 'var(--mm-sans)', serif: "Georgia, 'Yu Mincho', 'Hiragino Mincho ProN', serif", mono: 'var(--mm-mono)', code: 'var(--mm-mono)', cursive: "'Segoe Print', 'Comic Sans MS', 'Klee One', cursive" }
+  const STYLE_WEIGHTS = { regular: 400, medium: 500, semibold: 600, bold: 700 }
+  const TYPE_KEYS = ['color', 'fontFamily', 'fontSize', 'fontWeight', 'italic', 'letterSpacing', 'lineHeight']
+  const BOX_KEYS = ['backgroundColor', 'fill', 'radius', 'borderColor', 'borderWidth', 'shadow', 'padding', 'paddingX', 'paddingY', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft']
+  const STYLE_PARTS = {
+    Text: { keys: TYPE_KEYS },
+    Heading: { keys: TYPE_KEYS },
+    UserMessage: { keys: [...TYPE_KEYS, ...BOX_KEYS, 'rotate'], list: true },
+    AssistantMessage: { keys: [...TYPE_KEYS, ...BOX_KEYS, 'rotate'], list: true },
+    ToolUse: { keys: ['color', 'fontFamily', ...BOX_KEYS] },
+  }
+
+  /** style の色を CSS の色にする。使えない値は null。 */
+  function styleColor(v, mode, inputs) {
+    if (typeof v !== 'string') return null
+    if (MESSAGE_COLORS.includes(v)) {
+      const given = inputs && inputs[mode] && inputs[mode][v]
+      return given || DESIGN[mode][v.startsWith('bg-') ? 'surface-2' : 'text-primary']
+    }
+    if (DESIGN[mode][v]) return DESIGN[mode][v]
+    if (v === 'transparent' || /^(#[0-9a-f]{3,8}|rgba?\(.*\)|hsla?\(.*\))$/i.test(v)) return cssColor(v) ? v : null
+    return null
+  }
+
+  let probe
+  /** 色を [r, g, b, a]（0〜255, 0〜1）に。 */
+  function rgba(css) {
+    probe = probe || document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+    probe.clearRect(0, 0, 1, 1); probe.fillStyle = '#000'; probe.fillStyle = css; probe.fillRect(0, 0, 1, 1)
+    const d = probe.getImageData(0, 0, 1, 1).data
+    return [d[0], d[1], d[2], d[3] / 255]
+  }
+  function over(top, under) { const a = top[3]; return [0, 1, 2].map(i => top[i] * a + under[i] * (1 - a)).concat(1) }
+  function lum(c) { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]) }
+  function contrastRatio(a, b) { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) }
+
+  /** style を検証する。範囲外は $.theme.set が throw して何も設定しない（✗）。 */
+  function validateStyle(style, report, inputs) {
+    if (!style || typeof style !== 'object') { report('skip', 'style はオブジェクトで渡す'); return }
+    let values = 0
+    const count = v => { if (v && typeof v === 'object') Object.values(v).forEach(count); else values++ }
+    count(style)
+    if (values > 1500) report('skip', `style の値が ${values} 個ある（1,500 個まで）`)
+    const len = JSON.stringify(style).length
+    if (len > 65536) report('skip', `style が ${len} 文字ある（65,536 文字まで）`)
+    const range = (v, lo, hi, path) => { if (typeof v !== 'number' || !isFinite(v) || v < lo || v > hi) report('skip', `${path}=${JSON.stringify(v)} は ${lo}〜${hi} の数値`) }
+    const color = (v, path) => { if (!styleColor(v, 'light', inputs)) report('skip', `${path}=${JSON.stringify(v)} は色名（surface-1 / text-primary / bg-user-message など）か #rgb / rgb() / hsl() / transparent`) }
+    const tiling = (t, path) => {
+      if (t.size !== undefined) { if (!Array.isArray(t.size) || t.size.length !== 2) report('skip', `${path}.size は [幅, 高さ]`); else t.size.forEach((n, i) => range(n, 1, 256, `${path}.size[${i}]`)) }
+      if (t.repeat !== undefined && typeof t.repeat !== 'boolean') report('skip', `${path}.repeat は true / false`)
+    }
+    const fill = (f, path) => {
+      if (!f || typeof f !== 'object' || (!!f.gradient === !!f.vector)) { report('skip', `${path} は { gradient } か { vector } のどちらか 1 つ`); return }
+      if (f.gradient) {
+        const g = f.gradient, p = `${path}.gradient`
+        if (!Array.isArray(g.stops) || g.stops.length < 2 || g.stops.length > 16) report('skip', `${p}.stops は 2〜16 色`)
+        else {
+          let last = -1
+          g.stops.forEach((s, i) => {
+            const at = typeof s === 'object' ? s.at : i / (g.stops.length - 1)
+            color(typeof s === 'object' ? s.color : s, `${p}.stops[${i}]`)
+            if (typeof s === 'object') range(s.at, 0, 1, `${p}.stops[${i}].at`)
+            if (at < last) report('skip', `${p}.stops の位置（at）が順に並んでいない`)
+            last = at
+          })
+        }
+        if (g.angle !== undefined) range(g.angle, -360, 360, `${p}.angle`)
+        if (g.shape !== undefined && !['linear', 'radial'].includes(g.shape)) report('skip', `${p}.shape は linear | radial`)
+        tiling(g, p)
+      } else {
+        const v = f.vector, p = `${path}.vector`
+        const vb = Array.isArray(v.viewBox) ? v.viewBox : [v.viewBox, v.viewBox]
+        if (vb.length !== 2) report('skip', `${p}.viewBox は数か [幅, 高さ]`); else vb.forEach((n, i) => range(n, 1, 256, `${p}.viewBox${Array.isArray(v.viewBox) ? `[${i}]` : ''}`))
+        if (!Array.isArray(v.paths) || v.paths.length < 1 || v.paths.length > 64) report('skip', `${p}.paths は 1〜64 本`)
+        else v.paths.forEach((q, i) => {
+          const d = typeof q === 'string' ? q : q && q.d
+          if (typeof d !== 'string' || !/^\s*[Mm]/.test(d) || /[^MmLlHhVvCcSsQqTtAaZz0-9eE.,\s+-]/.test(d)) report('skip', `${p}.paths[${i}] の d がパスデータでない`)
+          else if (d.length > 16384) report('skip', `${p}.paths[${i}] の d が 16,384 文字を超える`)
+          if (typeof q === 'object' && q.strokeWidth !== undefined) range(q.strokeWidth, 0.1, 64, `${p}.paths[${i}].strokeWidth`)
+          if (typeof q === 'object' && q.color !== undefined) color(q.color, `${p}.paths[${i}].color`)
+          else if (v.color === undefined) report('skip', `${p}.paths[${i}] に色がない（path か vector に color を付ける）`)
+        })
+        if (v.color !== undefined) color(v.color, `${p}.color`)
+        if (v.slice !== undefined) { const s = [].concat(v.slice); if (s.length !== 1 && s.length !== 4) report('skip', `${p}.slice は 1 つか 4 つ`); else s.forEach((n, i) => range(n, 0, 48, `${p}.slice${s.length > 1 ? `[${i}]` : ''}`)) }
+        tiling(v, p)
+      }
+    }
+    const rule = (r, part, path) => {
+      if (!r || typeof r !== 'object' || Array.isArray(r)) { report('skip', `${path} はオブジェクトで渡す`); return }
+      for (const k of Object.keys(r)) if (!STYLE_PARTS[part].keys.includes(k)) report('skip', `${path}.${k} は ${part} に使えない（使えるのは ${STYLE_PARTS[part].keys.join(' ')}）`)
+      if (r.color !== undefined) color(r.color, `${path}.color`)
+      if (r.fontFamily !== undefined && !(Array.isArray(r.fontFamily) && r.fontFamily.length === 1 && STYLE_FONTS[r.fontFamily[0]])) report('skip', `${path}.fontFamily は ['sans'] のように 1 つだけ（sans | serif | mono | code | cursive）`)
+      if (r.fontSize !== undefined) range(r.fontSize, 11, 28, `${path}.fontSize`)
+      if (r.fontWeight !== undefined && !STYLE_WEIGHTS[r.fontWeight]) report('skip', `${path}.fontWeight は regular | medium | semibold | bold`)
+      if (r.italic !== undefined && typeof r.italic !== 'boolean') report('skip', `${path}.italic は true / false`)
+      if (r.letterSpacing !== undefined) range(r.letterSpacing, -1, 4, `${path}.letterSpacing`)
+      if (r.lineHeight !== undefined) {
+        range(r.lineHeight, 12, 48, `${path}.lineHeight`)
+        if (r.lineHeight < (r.fontSize || 0)) report('skip', `${path}.lineHeight は fontSize 以上（倍率ではなくポイント数。24 など）`)
+      }
+      if (r.backgroundColor !== undefined) color(r.backgroundColor, `${path}.backgroundColor`)
+      if (r.borderColor !== undefined) color(r.borderColor, `${path}.borderColor`)
+      if (r.borderWidth !== undefined) range(r.borderWidth, 0, 8, `${path}.borderWidth`)
+      if (r.radius !== undefined) { const a = [].concat(r.radius); if (a.length !== 1 && a.length !== 4) report('skip', `${path}.radius は 1 つか 4 つ`); else a.forEach(n => range(n, 0, 64, `${path}.radius`)) }
+      for (const k of ['padding', 'paddingX', 'paddingY', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft']) if (r[k] !== undefined) range(r[k], 0, 48, `${path}.${k}`)
+      if (r.shadow !== undefined && r.shadow !== 'none') {
+        const s = r.shadow
+        if (!s || typeof s !== 'object') report('skip', `${path}.shadow は { x, y, blur, color } か 'none'`)
+        else {
+          if (s.color === undefined) report('skip', `${path}.shadow に color がない`); else color(s.color, `${path}.shadow.color`)
+          if (s.x !== undefined) range(s.x, -16, 16, `${path}.shadow.x`)
+          if (s.y !== undefined) range(s.y, -16, 16, `${path}.shadow.y`)
+          if (s.blur !== undefined) range(s.blur, 0, 32, `${path}.shadow.blur`)
+        }
+      }
+      if (r.rotate !== undefined) range(r.rotate, -3, 3, `${path}.rotate`)
+      if (r.fill !== undefined) fill(r.fill, `${path}.fill`)
+    }
+    for (const part of Object.keys(style)) {
+      const spec = STYLE_PARTS[part]
+      if (!spec) { report('skip', `style.${part} はない（${Object.keys(STYLE_PARTS).join(' / ')}）`); continue }
+      const v = style[part]
+      if (Array.isArray(v)) {
+        if (!spec.list) report('skip', `style.${part} に規則のリストは渡せない（リストは UserMessage / AssistantMessage だけ）`)
+        else if (v.length < 1 || v.length > 4) report('skip', `style.${part} のリストは 1〜4 個`)
+        v.forEach((r, i) => rule(r, part, `style.${part}[${i}]`))
+      } else rule(v, part, `style.${part}`)
+    }
+  }
+
+  /** 行に当てる規則（リストなら n 番目の行が n % 個数 番目を取る）。 */
+  function pickRule(style, part, index) {
+    const v = style && style[part]
+    if (!v) return undefined
+    return Array.isArray(v) ? v[index % v.length] : v
+  }
+
+  function svgFromVector(v, mode, inputs) {
+    const vb = Array.isArray(v.viewBox) ? v.viewBox : [v.viewBox, v.viewBox]
+    const paths = v.paths.map(q => {
+      const d = typeof q === 'string' ? q : q.d
+      const c = styleColor((typeof q === 'object' && q.color) || v.color, mode, inputs) || 'transparent'
+      return typeof q === 'object' && q.strokeWidth
+        ? `<path d="${d}" fill="none" stroke="${c}" stroke-width="${q.strokeWidth}" vector-effect="non-scaling-stroke"/>`
+        : `<path d="${d}" fill="${c}" fill-rule="evenodd"/>`
+    }).join('')
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${vb[0]} ${vb[1]}" width="${vb[0]}" height="${vb[1]}" preserveAspectRatio="none">${paths}</svg>`
+    return { url: `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}")`, vb }
+  }
+
+  function fillColors(f, mode, inputs) {
+    if (!f) return []
+    if (f.gradient) return f.gradient.stops.map(s => styleColor(typeof s === 'object' ? s.color : s, mode, inputs))
+    return f.vector.paths.map(q => styleColor((typeof q === 'object' && q.color) || f.vector.color, mode, inputs))
+  }
+
+  /**
+   * 行の要素に style を当てる。part は Text 規則と重ねる（行の規則が勝つ）。
+   * 文字が下地に対して 3:1 未満の規則は、実機ではアプリの色で描かれる（⚠ を出して当てない）。
+   */
+  function applyStyle(node, part, index, th, report) {
+    const { style, mode, inputs } = th
+    const r = pickRule(style, part, index)
+    const textRule = part === 'UserMessage' || part === 'AssistantMessage' ? style.Text : undefined
+    if (!r && !textRule) return
+    const rule = Object.assign({}, textRule, r)
+    const c = k => styleColor(rule[k], mode, inputs)
+    const appBg = rgba(DESIGN[mode]['surface-0'])
+    const appFg = rgba(DESIGN[mode]['text-primary'])
+    const s = node.style
+    // 文字の色: 指定がなく生の背景色があれば、読みやすいほうの黒か白
+    let fg = rule.color !== undefined ? c('color') : undefined
+    const bg = rule.backgroundColor !== undefined ? c('backgroundColor') : undefined
+    const slice = rule.fill && rule.fill.vector && rule.fill.vector.slice !== undefined
+    if (!fg && bg && !DESIGN[mode][rule.backgroundColor]) {
+      const b = over(rgba(bg), appBg)
+      fg = contrastRatio([0, 0, 0, 1], b) >= contrastRatio([255, 255, 255, 1], b) ? '#000000' : '#ffffff'
+    }
+    // 3:1 の確認（背景色・塗りのすべての色・何もなければアプリの背景）
+    if (r) {
+      const word = fg ? over(rgba(fg), appBg) : appFg
+      const fills = fillColors(rule.fill, mode, inputs).filter(Boolean)
+      let behind = slice ? fills : [bg, ...fills].filter(Boolean)
+      if (!behind.length) behind = [DESIGN[mode]['surface-0']]
+      const worst = Math.min(...behind.map(b => contrastRatio(word, over(rgba(b), appBg))))
+      const sliceRescue = slice && worst < 3 && bg && contrastRatio(word, over(rgba(bg), appBg)) >= 3
+      if (worst < 3 && !sliceRescue) {
+        report('silent', `${part}${Array.isArray(style[part]) ? `[${index % style[part].length}]` : ''} の文字が下地に対して ${worst.toFixed(1)}:1（3:1 未満）。この規則はアプリの色で描かれる（${mode === 'dark' ? 'ダーク' : 'ライト'}）`)
+        return
+      }
+      th.sliceUnderWords = sliceRescue
+    }
+    if (fg) s.color = fg
+    if (rule.fontFamily) s.fontFamily = STYLE_FONTS[rule.fontFamily[0]]
+    if (rule.fontSize) s.fontSize = `${rule.fontSize}px`
+    if (rule.fontWeight) s.fontWeight = STYLE_WEIGHTS[rule.fontWeight]
+    if (rule.italic) s.fontStyle = 'italic'
+    if (rule.letterSpacing !== undefined) s.letterSpacing = `${rule.letterSpacing}px`
+    if (rule.lineHeight) s.lineHeight = `${rule.lineHeight}px`
+    if (!r) return
+    if (bg && !slice) s.backgroundColor = bg
+    if (rule.radius !== undefined && !slice) s.borderRadius = [].concat(rule.radius).map(n => `${n}px`).join(' ')
+    if ((rule.borderColor !== undefined || rule.borderWidth) && !slice) {
+      s.border = `${rule.borderWidth === undefined ? 1 : rule.borderWidth}px solid ${c('borderColor') || DESIGN[mode].border}`
+    }
+    const pad = side => rule[`padding${side}`] ?? (side === 'Top' || side === 'Bottom' ? rule.paddingY : rule.paddingX) ?? rule.padding
+    const pads = ['Top', 'Right', 'Bottom', 'Left'].map(pad)
+    const DEFAULT_PAD = { UserMessage: [9, 14, 9, 14], AssistantMessage: [0, 0, 0, 0], ToolUse: [8, 12, 8, 12] }[part]
+    if (pads.some(v => v !== undefined)) s.padding = pads.map((v, i) => `${v !== undefined ? v : DEFAULT_PAD[i]}px`).join(' ')
+    else if (part === 'AssistantMessage' && (bg || rule.fill || rule.borderColor || rule.borderWidth)) s.padding = '10px 14px'
+    const shadow = rule.shadow && rule.shadow !== 'none' ? `${rule.shadow.x || 0}px ${rule.shadow.y || 0}px ${rule.shadow.blur || 0}px ${styleColor(rule.shadow.color, mode, inputs)}` : rule.shadow === 'none' ? 'none' : ''
+    if (shadow && !slice) s.boxShadow = shadow
+    if (rule.rotate) {
+      // 背の高い箱ほど傾きが小さい（目安）
+      const tall = node.textContent.length > 200 ? 0.4 : 1
+      s.transform = `rotate(${rule.rotate * tall}deg)`
+    }
+    if (rule.fill && rule.fill.gradient) {
+      const g = rule.fill.gradient
+      const stops = g.stops.map((st, i) => (typeof st === 'object' ? `${styleColor(st.color, mode, inputs)} ${st.at * 100}%` : `${styleColor(st, mode, inputs)} ${(i / (g.stops.length - 1)) * 100}%`)).join(', ')
+      const img = g.shape === 'radial' ? `radial-gradient(farthest-side, ${stops})` : `linear-gradient(${g.angle ?? 180}deg, ${stops})`
+      s.backgroundImage = img
+      if (g.size) { s.backgroundSize = `${g.size[0]}px ${g.size[1]}px`; s.backgroundRepeat = g.repeat ? 'repeat' : 'no-repeat' }
+      else s.backgroundRepeat = 'no-repeat'
+      s.backgroundClip = 'padding-box'
+    } else if (rule.fill && rule.fill.vector) {
+      const v = rule.fill.vector
+      const { url, vb } = svgFromVector(v, mode, inputs)
+      if (!slice) {
+        s.backgroundImage = url
+        s.backgroundSize = v.size ? `${v.size[0]}px ${v.size[1]}px` : '100% 100%'
+        s.backgroundRepeat = v.repeat ? 'repeat' : 'no-repeat'
+      } else {
+        // 9 スライス: 角は 1 回、辺と中央は伸ばす（repeat なら敷き詰め）。箱の形そのものになり、影はその輪郭に沿う
+        const sl = [].concat(v.slice); const [t, rr, b, l] = sl.length === 1 ? [sl[0], sl[0], sl[0], sl[0]] : sl
+        const scale = v.size ? [v.size[0] / vb[0], v.size[1] / vb[1]] : [1, 1]
+        const layer = el('div', 'mm-style-slice')
+        Object.assign(layer.style, {
+          borderStyle: 'solid', borderWidth: `${t * scale[1]}px ${rr * scale[0]}px ${b * scale[1]}px ${l * scale[0]}px`,
+          borderImageSource: url, borderImageSlice: `${t} ${rr} ${b} ${l} fill`, borderImageRepeat: v.repeat ? 'round' : 'stretch',
+        })
+        if (shadow && shadow !== 'none') layer.style.filter = `drop-shadow(${shadow})`
+        s.position = s.position || 'relative'
+        s.isolation = 'isolate'
+        node.prepend(layer)
+        if (th.sliceUnderWords && bg) {
+          // 文字が絵に対して 3:1 未満のときは、背景色を絵の上・文字の下にだけ敷く
+          const words = el('span', 'mm-style-words')
+          for (const n of [...node.childNodes]) if (n !== layer) words.appendChild(n)
+          words.style.backgroundColor = bg
+          node.appendChild(words)
+        }
+      }
+    }
+    node.classList.add('mm-styled')
+  }
+
+  /** 文字だけの行（見出し）に Heading 規則を当てる。 */
+  function applyTypeRule(node, rule, mode, inputs) {
+    if (!rule) return
+    const s = node.style
+    const fg = rule.color !== undefined ? styleColor(rule.color, mode, inputs) : undefined
+    if (fg) s.color = fg
+    if (rule.fontFamily) s.fontFamily = STYLE_FONTS[rule.fontFamily[0]]
+    if (rule.fontSize) s.fontSize = `${rule.fontSize}px`
+    if (rule.fontWeight) s.fontWeight = STYLE_WEIGHTS[rule.fontWeight]
+    if (rule.italic) s.fontStyle = 'italic'
+    if (rule.letterSpacing !== undefined) s.letterSpacing = `${rule.letterSpacing}px`
+    if (rule.lineHeight) s.lineHeight = `${rule.lineHeight}px`
+  }
+
   // ───────────────────────────── 標準描画（next(e) の中身） ─────────────────────────────
 
   function defaultRender(e, ctx) {
@@ -784,19 +1082,28 @@
           box.classList.add('mm-d-tool')
           box.appendChild(el('span', 'mm-d-tool-icon', '›_'))
           box.appendChild(el('span', 'mm-d-tool-name', tool)); box.appendChild(el('span', 'mm-d-tool-arg', arg)); box.appendChild(el('span', 'mm-d-tool-result', result))
+          if (ctx.theme) applyStyle(box, 'ToolUse', 0, ctx.theme, (l, m) => issue(ctx, l, m))
         }
         break
       }
       case 'UserMessage': {
         const text = (e.props && e.props.text) || sc.user
         if (s === 'terminal') { box.textContent = `> ${text}`; box.style.opacity = '0.75' }
-        else { box.classList.add('mm-d-user'); box.textContent = text }
+        else {
+          box.classList.add('mm-d-user'); box.textContent = text
+          if (ctx.theme) applyStyle(box, 'UserMessage', ctx.theme.next('UserMessage'), ctx.theme, (l, m) => issue(ctx, l, m))
+        }
         break
       }
       case 'AssistantMessage': {
         const text = (e.props && e.props.text) || sc.assistant
         if (s === 'terminal') { const d = el('span', '', '⏺ '); box.appendChild(d); box.appendChild(document.createTextNode(text)) }
-        else { box.classList.add('mm-d-assistant'); box.textContent = text }
+        else {
+          box.classList.add('mm-d-assistant')
+          if (ctx.theme && ctx.theme.style.Heading) { const hd = el('div', 'mm-d-heading', 'テストの結果'); applyTypeRule(hd, ctx.theme.style.Heading, ctx.theme.mode, ctx.theme.inputs); box.appendChild(hd) }
+          box.appendChild(document.createTextNode(text))
+          if (ctx.theme) applyStyle(box, 'AssistantMessage', ctx.theme.next('AssistantMessage'), ctx.theme, (l, m) => issue(ctx, l, m))
+        }
         break
       }
       case 'Spinner': {
@@ -869,13 +1176,13 @@
       this.states = {}
       for (const n of names) this.states[n] = JSON.parse(JSON.stringify((config.scenarios || {})[n] || {}))
       const saved = (() => { try { return JSON.parse(localStorage.getItem('mod-mock:' + (config.name || '')) || '{}') } catch (_) { return {} } })()
-      this.view = Object.assign({ surface: 'both', mode: 'dark', columns: 100, fullscreen: true, placement: config.pane ? 'dock' : 'closed', working: false }, saved)
+      this.view = Object.assign({ surface: 'both', mode: 'dark', columns: 100, fullscreen: true, placement: config.pane ? 'dock' : 'closed', working: false, theme: true }, saved)
       // URL でも指定できる（共有・スクリーンショット用）: ?surface=desktop&mode=light&placement=widget&columns=80&scenario=名前&working=1
       try {
         const q = new URLSearchParams(location.search)
         for (const k of ['surface', 'mode', 'placement']) if (q.has(k)) this.view[k] = q.get(k)
         if (q.has('columns')) this.view.columns = Number(q.get('columns'))
-        for (const k of ['fullscreen', 'working']) if (q.has(k)) this.view[k] = q.get(k) === '1'
+        for (const k of ['fullscreen', 'working', 'theme']) if (q.has(k)) this.view[k] = q.get(k) === '1'
         if (q.has('scenario') && names.includes(q.get('scenario'))) this.scenario = q.get('scenario')
       } catch (_) {}
       if (!names.includes(this.scenario)) this.scenario = names[0]
@@ -885,6 +1192,41 @@
     save() { try { localStorage.setItem('mod-mock:' + (this.config.name || ''), JSON.stringify(this.view)) } catch (_) {} }
 
     get state() { return this.states[this.scenario] }
+
+    /** $.theme.set に渡す値（config.theme はオブジェクトか、状態を受け取る関数）。 */
+    themeArgs() {
+      const t = this.config.theme
+      if (!t) return undefined
+      try { return typeof t === 'function' ? t(this.state) : t } catch (err) { console.error(err); return undefined }
+    }
+
+    /** 検証して、当てられる style ならアプリ版の描画用の情報を返す。 */
+    checkTheme(issues) {
+      const args = this.themeArgs()
+      this.themeOk = false
+      if (!args || !args.style) return
+      const before = issues.length
+      validateStyle(args.style, (level, message) => issues.push({ level, where: 'アプリ版 › テーマ（$.theme.set）', message, site: 'theme', surface: 'desktop' }), args.colors && args.colors.inputs)
+      if (args.overrideColorScheme !== undefined && !['light', 'dark'].includes(args.overrideColorScheme)) issues.push({ level: 'skip', where: 'アプリ版 › テーマ（$.theme.set）', message: 'overrideColorScheme は light | dark', site: 'theme', surface: 'desktop' })
+      const bad = issues.slice(before).some(i => i.level === 'skip')
+      if (bad) issues.push({ level: 'info', where: 'アプリ版 › テーマ（$.theme.set）', message: '範囲外の値があると $.theme.set は throw して何も設定しない。モックも style を当てずに描いている', site: 'theme', surface: 'desktop' })
+      issues.push({ level: 'info', where: 'アプリ版 › テーマ（$.theme.set）', message: 'style は会話の行（吹き出し・返答・見出し・ツール行）だけを変える。許可の確認・質問・コードブロック・入力欄はアプリの見た目のまま。アクセシビリティ設定（フォント・高コントラスト）と印刷では外れる。ターミナル版の会話の行は変わらない。style を受け付けない古いビルドは set ごと throw するので、catch して style なしで設定し直す', site: 'theme', surface: 'desktop' })
+      this.themeOk = !bad && this.view.theme
+    }
+
+    /** アプリ版の描画コンテキストに渡すテーマの情報（行ごとに規則を順に配る）。 */
+    themeCtx(mode) {
+      if (!this.themeOk) return undefined
+      const args = this.themeArgs()
+      const counters = {}
+      return { style: args.style, inputs: args.colors && args.colors.inputs, mode, next: part => (counters[part] = (counters[part] ?? -1) + 1) }
+    }
+
+    /** 画面の配色（overrideColorScheme が付いたテーマはその配色に固定する）。 */
+    desktopMode() {
+      const args = this.themeOk ? this.themeArgs() : undefined
+      return (args && args.overrideColorScheme) || this.view.mode
+    }
 
     dollar(surface) {
       const app = this
@@ -930,6 +1272,7 @@
       const surfaces = this.view.surface === 'both' ? SURFACES : [this.view.surface]
       const built = []
       const issues = []
+      this.checkTheme(issues)
       for (const surface of surfaces) {
         const ctxIssues = []
         const frame = await (surface === 'desktop' ? this.buildDesktop(ctxIssues) : this.buildTerminal(ctxIssues))
@@ -979,8 +1322,10 @@
       const S = 'desktop'
       const cfg = this.config
       const frame = el('div', 'mm-frame mm-desktop')
-      frame.dataset.mode = v.mode
-      this.applyDesktopPalette(frame)
+      const mode = this.desktopMode()
+      frame.dataset.mode = mode
+      this.applyDesktopPalette(frame, mode)
+      const theme = this.themeCtx(mode)
 
       // タイトルバー
       const bar = el('div', 'mm-d-titlebar')
@@ -1029,8 +1374,18 @@
       const paneOn = cfg.pane && v.placement !== 'closed'
       const paneCols = v.placement === 'widget' ? 26 : 44
       const mainCols = paneOn && v.placement === 'dock' ? 80 : 110
-      const base = { surface: S, mode: v.mode }
+      const base = { surface: S, mode, theme }
       const run = (site, props, extra) => runSite(this, site, S, props, Object.assign({ columns: 160 }, extra))
+      const styleIssues = (l, m) => issues.push({ level: l, where: 'アプリ版 › テーマ（$.theme.set）', message: m, site: 'theme', surface: S })
+
+      // テーマで規則のリストを使うときは、前のやりとりも描いて規則の配られ方を見せる
+      if (theme && (Array.isArray(theme.style.UserMessage) || Array.isArray(theme.style.AssistantMessage))) {
+        const u = el('div', 'mm-default mm-d-user mm-d-past', '前回のテストの結果を見せて')
+        applyStyle(u, 'UserMessage', theme.next('UserMessage'), theme, styleIssues)
+        const a = el('div', 'mm-default mm-d-assistant mm-d-past', '前回は 40 件が成功し、2 件が失敗していました。')
+        applyStyle(a, 'AssistantMessage', theme.next('AssistantMessage'), theme, styleIssues)
+        transcript.appendChild(u); transcript.appendChild(a)
+      }
 
       // 会話（UserMessage → AssistantMessage → 飾りのツール行 → ToolUse）
       this.renderTreeInto(transcript, await run('UserMessage', { isExpanded: false }, {}), Object.assign({ site: 'UserMessage' }, base), issues)
@@ -1040,9 +1395,11 @@
         const row = el('div', 'mm-default mm-d-tool mm-d-tool-static')
         row.appendChild(el('span', 'mm-d-tool-icon', name === 'Read' ? '◱' : '✎'))
         row.appendChild(el('span', 'mm-d-tool-name', name)); row.appendChild(el('span', 'mm-d-tool-arg', arg)); row.appendChild(el('span', 'mm-d-tool-result', res))
+        if (theme) applyStyle(row, 'ToolUse', 0, theme, () => {})
         group.appendChild(row)
       }
       this.renderTreeInto(group, await run('ToolUse', { isExpanded: false }, {}), Object.assign({ site: 'ToolUse' }, base), issues)
+      if (theme && theme.style.ToolUse) group.classList.add('mm-d-toolgroup-styled')
       transcript.appendChild(group)
       if (v.working) this.renderTreeInto(transcript, await run('Spinner', {}, {}), Object.assign({ site: 'Spinner' }, base), issues)
 
@@ -1117,8 +1474,8 @@
       return { surface: S, node: frame }
     }
 
-    applyDesktopPalette(frame) {
-      const p = this.config.desktopPalette && this.config.desktopPalette[this.view.mode]
+    applyDesktopPalette(frame, mode) {
+      const p = this.config.desktopPalette && this.config.desktopPalette[mode || this.view.mode]
       if (!p) return
       const map = { bg: '--mm-bg', surface: '--mm-surface', text: '--mm-fg', muted: '--mm-muted', accent: '--mm-accent', border: '--mm-border' }
       for (const k of Object.keys(p)) if (map[k]) frame.style.setProperty(map[k], p[k])
@@ -1251,7 +1608,7 @@
       seg('配色', 'mode', [['dark', 'ダーク'], ['light', 'ライト']])
       seg('端末幅', 'columns', [[80, '80'], [100, '100'], [120, '120']])
       const toggles = el('div', 'mm-seg')
-      for (const [key, text] of [['fullscreen', 'フルスクリーン'], ['working', '処理中']]) {
+      for (const [key, text] of [['fullscreen', 'フルスクリーン'], ['working', '処理中'], ...(cfg.theme ? [['theme', 'テーマ']] : [])]) {
         const lab = el('label', 'mm-check'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!v[key]
         cb.addEventListener('change', () => { v[key] = cb.checked; this.save(); this.rerender() })
         lab.appendChild(cb); lab.appendChild(document.createTextNode(text)); toggles.appendChild(lab)

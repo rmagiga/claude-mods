@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>theme-style モック</title>
+<link rel="stylesheet" href="../kit/mod-mock.css">
+</head>
+<body>
+<div id="mod-mock"></div>
+<script src="../kit/mod-charts.js"></script>
+<script src="../kit/mod-mock.js"></script>
+<script>
+/*
+ * 例: テーマの style（$.theme.set({ style })）で会話の行の見た目を変える。
+ * ui.render は使わず、config.theme に $.theme.set へ渡す値をそのまま書く。
+ * 実装では session.start で次のように呼ぶ（style を受け付けないビルドに備えて catch する）:
+ *
+ *   try { await $.theme.set(THEME) } catch (error) { $.ui.log(String(error)); await $.theme.set({ ...THEME, style: undefined }) }
+ *
+ * 場面:
+ * - 付箋: 回転する付箋（規則のリストで 1 行ずつ色が変わる）。overrideColorScheme でライトに固定
+ * - 紙とテープ: vector の slice（9 スライス）で角の折れた紙とテープ
+ * - グラデーション: gradient の塗り・角丸・影・見出しの書体
+ * - 色名だけ: surface-1 などの色名でライト／ダークに追従する控えめな形
+ * - 失敗例: 範囲外の値（✗）。$.theme.set が throw するので何も変わらない
+ * - 読めない色: 文字が下地に対して 3:1 未満（⚠）。その規則だけアプリの色に戻る
+ */
+const note = { color: '#2b2416', radius: 2, padding: 16, shadow: { y: 3, blur: 8, color: '#0005' } }
+
+const LOOKS = {
+  付箋: {
+    overrideColorScheme: 'light',
+    style: {
+      Text: { fontFamily: ['cursive'], fontSize: 16, lineHeight: 26 },
+      UserMessage: [
+        { ...note, backgroundColor: '#fde68a', rotate: -1.5 },
+        { ...note, backgroundColor: '#fbcfe8', rotate: 1 },
+      ],
+      AssistantMessage: [
+        { ...note, backgroundColor: '#fbf6e9', rotate: 0.5 },
+        { ...note, backgroundColor: '#dcfce7', rotate: -0.8 },
+      ],
+      ToolUse: { color: '#2b2416', backgroundColor: '#fff8f0', radius: 6, paddingX: 10, borderColor: '#e7dcc6' },
+    },
+  },
+  紙とテープ: {
+    overrideColorScheme: 'light',
+    style: {
+      Text: { fontFamily: ['serif'], fontSize: 15, lineHeight: 24 },
+      UserMessage: { color: '#1f2a44', backgroundColor: '#e0ecff', radius: 14, padding: 14, borderColor: '#b9cdf0' },
+      AssistantMessage: {
+        ...note,
+        backgroundColor: '#fbf6e9',
+        paddingTop: 28,
+        fill: { vector: { viewBox: 96, slice: 40, paths: [
+          { d: 'M0 8H96V84L84 96H0Z', color: '#fbf6e9' },
+          { d: 'M84 96V84H96Z', color: '#e0d6bd' },
+          { d: 'M8 2L38 0L39 16L9 18Z', color: '#f5d77ecc' },
+        ] } },
+      },
+      ToolUse: { color: '#2b2416', fontFamily: ['code'], backgroundColor: '#ffffffcc', radius: 4, paddingX: 8 },
+    },
+  },
+  グラデーション: {
+    style: {
+      Heading: { fontFamily: ['serif'], fontWeight: 'bold', fontSize: 20, lineHeight: 28, letterSpacing: 0.5 },
+      UserMessage: {
+        color: '#ffffff', backgroundColor: '#7c3aed', radius: [18, 18, 4, 18], paddingX: 16, paddingY: 10,
+        fill: { gradient: { stops: ['#7c3aed', '#db2777'], angle: 135 } },
+        shadow: { y: 4, blur: 14, color: '#7c3aed55' },
+      },
+      AssistantMessage: {
+        color: 'text-primary', backgroundColor: 'surface-1', radius: 14, padding: 16, borderColor: 'border',
+        shadow: { y: 2, blur: 10, color: '#0002' },
+      },
+      ToolUse: { backgroundColor: 'surface-2', radius: 10, paddingX: 12 },
+    },
+  },
+  色名だけ: {
+    style: {
+      UserMessage: { backgroundColor: 'bg-accent', color: 'text-accent', radius: 12, borderColor: 'border-accent' },
+      AssistantMessage: { backgroundColor: 'surface-1', radius: 12, padding: 14, borderColor: 'border', borderWidth: 1 },
+      ToolUse: { backgroundColor: 'surface-1', borderColor: 'border', radius: 8 },
+    },
+  },
+  失敗例: {
+    style: {
+      Text: { fontSize: 32, lineHeight: 1.5 },
+      UserMessage: { backgroundColor: 'surface-9', radius: 80, rotate: 5 },
+      ToolUse: { rotate: 1, fontSize: 14 },
+      Bubble: { color: '#000' },
+    },
+  },
+  読めない色: {
+    style: {
+      UserMessage: { color: '#bbbbbb', backgroundColor: '#ffffff', radius: 12 },
+      AssistantMessage: { backgroundColor: 'surface-1', radius: 12, padding: 14 },
+    },
+  },
+}
+
+ModMock.mount({
+  name: 'theme-style',
+  title: 'theme-style',
+  description: 'テーマの style で会話の行（吹き出し・返答・見出し・ツール行）の見た目を変える見本。ツールバーの「テーマ」で付け外しを比べられる',
+  scenarios: Object.fromEntries(Object.keys(LOOKS).map(k => [k, { look: k }])),
+  theme: state => LOOKS[state.look],
+
+  sites: {
+    // 帯: 今のテーマ名（style とは別に ui.render で描く）
+    AbovePrompt: async ($, e, next) => {
+      const { Box, Text } = $.ui.resolve(e)
+      return h(Box, { key: 'band', gap: 1 },
+        h(Text, { color: 'claude' }, '◆'),
+        h(Text, { dimColor: true }, 'テーマ'),
+        h(Text, { bold: true }, $.mock.state.look))
+    },
+  },
+})
+</script>
+</body>
+</html>

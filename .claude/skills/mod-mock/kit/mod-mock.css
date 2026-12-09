@@ -222,3 +222,15 @@ body { margin: 0; background: var(--mm-ui-bg); color: var(--mm-ui-fg); font-fami
 .mm-matrix th, .mm-matrix td { border-top: 1px solid var(--mm-ui-line); padding: 4px 8px; text-align: left; }
 .mm-matrix td.bad { color: #e5484d; font-weight: 700; }
 .mm-matrix td.note { color: var(--mm-ui-muted); }
+
+/* テーマの style（$.theme.set） */
+.mm-d-toolgroup.mm-d-toolgroup-styled { border: none; background: transparent; gap: 6px; overflow: visible; border-radius: 0; }
+.mm-d-toolgroup.mm-d-toolgroup-styled > * + * { border-top: none; }
+.mm-d-tool.mm-styled.mm-d-tool-static { opacity: .8; }
+.mm-d-heading { font-weight: 600; font-size: 16px; margin-bottom: 4px; }
+.mm-styled { position: relative; }
+.mm-style-slice { position: absolute; inset: 0; z-index: -1; box-sizing: border-box; pointer-events: none; }
+.mm-style-words { border-radius: 2px; }
+/* ユーザーの吹き出しは右寄せ（フックの枠 .mm-site の中でも） */
+.mm-d-transcript > .mm-site[data-site='UserMessage'] { display: flex; flex-direction: column; align-items: flex-end; }
+.mm-d-transcript > .mm-site[data-site='UserMessage'] > .mm-d-user, .mm-d-transcript > .mm-site[data-site='UserMessage'] > .mm-box { max-width: 80%; }
