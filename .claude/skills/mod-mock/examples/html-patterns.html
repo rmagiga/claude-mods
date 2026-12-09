@@ -58,6 +58,25 @@ ModMock.mount({
         ? h(Box, { key: `b-${text}`, borderStyle: 'round', borderColor: color, paddingX: 1 }, h(Text, { color, size: 'footnote' }, text))
         : h(Text, { key: `b-${text}`, backgroundColor: color, color: 'inverseText' }, ` ${text} `)
 
+      // ── widget（最小化表示）: クリックが届かないことがあるので、操作は置かず今のタブの要約だけ
+      if (e.props.placement === 'widget') {
+        const TAB_LABEL = { card: 'カード', parts: '小さな部品', controls: '操作', lists: '一覧' }
+        const glance = {
+          card: () => h(Box, { gap: 1, alignItems: 'center' }, h(Text, { bold: true }, 'テストを直す'), badge('実行中', 'claude')),
+          parts: () => h(Box, { gap: 2 },
+            h(Text, {}, h(Text, { color: 'success' }, '● '), '稼働中'),
+            h(Text, {}, h(Text, { color: 'error' }, '✗ '), '失敗 2')),
+          controls: () => h(Box, { flexDirection: 'column', gap: 'xs' },
+            h(Text, {}, h(Text, { dimColor: true }, 'モデル '), s.model),
+            h(Progress, { label: '並列数', value: s.count, max: 8, valueText: `${s.count} / 8` })),
+          lists: () => h(Box, { gap: 2 }, ...[['todo', '未着手'], ['doing', '作業中'], ['done', '完了']].map(([k, t]) =>
+            h(Text, { key: `w-${k}` }, h(Text, { dimColor: true }, `${t} `), h(Text, { bold: true, tabular: true, color: k === 'doing' ? 'claude' : undefined }, String(s.kanban[k].length))))),
+        }
+        return h(Box, { flexDirection: 'column', gap: 'xs' },
+          h(Text, { dimColor: true, size: 'caption' }, TAB_LABEL[s.tab]),
+          glance[s.tab]())
+      }
+
       // ── タブ（セグメント）: 横並びの Button。選ばれたものだけ primary
       const tabs = h(Box, { gap: 1, flexWrap: 'wrap' },
         ...[['card', 'カード'], ['parts', '小さな部品'], ['controls', '操作'], ['lists', '一覧']].map(([id, t]) =>
