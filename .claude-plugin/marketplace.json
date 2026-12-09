@@ -8,6 +8,11 @@
       "name": "bash-fail-status",
       "source": "./mods/bash-fail-status",
       "description": "Bash コマンドが失敗したらステータス行に表示するサンプルMod"
+    },
+    {
+      "name": "token-cost",
+      "source": "./mods/token-cost",
+      "description": "サブスクリプションの使用上限・ペース・キャッシュを、プロンプト上の帯と右ペインの詳細で表示する"
     }
   ]
 }

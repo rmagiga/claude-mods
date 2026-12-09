@@ -1,0 +1,6 @@
+{
+  "name": "token-cost",
+  "version": "0.1.0",
+  "description": "サブスクリプションの使用上限・ペース・キャッシュを、プロンプト上の帯と右ペインの詳細で表示する",
+  "types": "./types/index.d.ts"
+}

@@ -134,6 +134,13 @@ const CAUSE = {
   ttl_expired_1h: '1時間 何も送らなかった（寿命切れ）',
   tools_changed: 'ツールの一覧が変わった',
   model_changed: 'モデルを切り替えた',
+  system_prompt_changed: 'システムプロンプトが変わった',
+  messages_rewritten: '会話が書き換えられた（コンパクトなど）',
+  effort_changed: '思考の深さ（effort）を変えた',
+  fast_mode_changed: 'Fast モードを切り替えた',
+  thinking_mode_changed: '思考モードを切り替えた',
+  auto_mode_changed: 'Auto モードを切り替えた',
+  cache_scope_or_ttl_changed: 'キャッシュの寿命・範囲が変わった',
   likely_server_side: 'サーバー側の都合（推定）',
   unknown: '原因を特定できなかった',
 }
@@ -177,13 +184,14 @@ ModMock.mount({
   scenarios: SCENARIOS,
   pane: { id: 'token-cost', title: '使用状況' },
 
-  // R6: しきい値を超えたときだけ知らせる（本物では session.measure の changed で判定し、同じしきい値は 1 回だけ）
+  // R6: しきい値を超えたときだけ知らせる。本物は「前の状態になかった文言」だけを出すので、
+  // 文言に毎秒・毎分変わる数字（残り秒数・残り時間・今の %）を入れない（入れると何度も出る）
   toasts: s => {
     const out = []
-    if (s.five && s.five.pct >= 90) out.push(`5時間枠が90%を超えました（リセットまで ${fmtDur(s.five.resetsIn)}）`)
-    else if (s.five && s.five.pct >= 80) out.push(`5時間枠が80%を超えました（リセットまで ${fmtDur(s.five.resetsIn)}）`)
-    if (s.week && s.week.pct >= 70) out.push(`7日枠が${s.week.pct}%です（リセット ${s.week.resetAt}）`)
-    if (s.cache && s.cache.warm && s.cache.leftSec <= 30) out.push(`キャッシュがあと${s.cache.leftSec}秒で切れます`)
+    if (s.five && s.five.pct >= 90) out.push(`5時間枠が90%を超えました（リセット ${s.five.resetAt}）`)
+    else if (s.five && s.five.pct >= 80) out.push(`5時間枠が80%を超えました（リセット ${s.five.resetAt}）`)
+    if (s.week && s.week.pct >= 70) out.push(`7日枠が70%を超えました（リセット ${s.week.resetAt}）`)
+    if (s.cache && s.cache.warm && s.cache.leftSec <= 30) out.push('キャッシュがあと30秒以内に切れます')
     return out
   },
 
@@ -228,8 +236,8 @@ ModMock.mount({
           ? h(Text, { key: 'cc', color: c.leftSec <= 60 ? 'warning' : undefined, dimColor: c.leftSec > 60, bold: c.leftSec <= 60, tabular: true }, desk ? `⏱ キャッシュ ${fmtSec(c.leftSec)}` : `⏱${fmtSec(c.leftSec)}`)
           : h(Text, { key: 'cc', dimColor: true }, desk ? '○ キャッシュ切れ' : '○切れ'))
       }
-      // 「詳しく ›」: 本物では $.ui.open({ id: 'token-cost' }) で右ペインを開く（モックではペインを常に描いている）
-      const more = h(Button, { key: 'more', plain: true, hotkey: 'd', dimColor: true, onPress: () => $.mock.set({ tab: 'limits' }) }, '詳しく ›')
+      // 「詳しく ›」: 右ペインを「上限」タブで開く（モックの $.ui.open は何もしない。ペインは常に描いている）
+      const more = h(Button, { key: 'more', plain: true, hotkey: 'd', dimColor: true, onPress: () => { $.mock.set({ tab: 'limits' }); $.ui.open({ id: 'token-cost', title: '使用状況' }) } }, '詳しく ›')
       return h(Box, { gap: 1, alignItems: 'center' }, ...top, h(Box, { key: 'sp', flexGrow: 1 }), more)
     },
 
