@@ -32,6 +32,17 @@ claude --plugin-dir ./mods/bash-fail-status
 
 複数同時に試す場合は環境変数 `CLAUDE_CODE_PLUGIN_DIRS` に各Modフォルダを指定します。
 
+## 表示のモックを作る
+
+実装前に、Mod で描ける範囲だけで表示のモックを作って確認できます（Claude Code では `mod-mock` スキル）。
+
+```powershell
+./scripts/new-mock.ps1 -Name my-mod -Description "説明"
+node scripts/serve-mocks.mjs   # → http://localhost:4173/mocks/my-mod/
+```
+
+アプリ版とターミナル版を並べて表示し、そのサーフェスにない要素や存在しない prop を検証パネルで指摘します。
+
 ## 検証
 
 ```powershell

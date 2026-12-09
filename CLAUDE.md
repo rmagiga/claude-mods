@@ -22,3 +22,7 @@ Modの表示（`ui.render`・Pane・帯・テーマ・アニメーションな�
 
 - `docs/rich-display.md`: 表示をリッチにする手段、サーフェス別の要素、アプリ版→ターミナル版の調整表、黙って失敗する落とし穴
 - `docs/popular-mods-design.md`: 人気Modのデザイン分析と、このリポジトリで取り入れる原則
+
+## 表示のモック
+
+新しい表示を実装する前に、`mod-mock` スキル（`.claude/skills/mod-mock/`）で `mocks/<mod-name>/index.html` にモックを作って見た目を確認する。モックは Mod で描ける範囲だけで書き、検証パネルの ✗ と ⚠ を 0 にしてから実装に移す。
