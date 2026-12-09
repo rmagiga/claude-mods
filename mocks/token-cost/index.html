@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>token-cost モック</title>
+<link rel="stylesheet" href="mod-mock.css">
+</head>
+<body>
+<div id="mod-mock"></div>
+<script src="mod-charts.js"></script>
+<script src="mod-components.js"></script>
+<script src="mod-mock.js"></script>
+<script>
+/*
+ * token-cost のモック（サブスクリプション利用者向け）。
+ *
+ * 対象ペルソナ: 1 残量確認 / 2 ペース配分 / 8 通知だけ（帯）、5 節約・最適化（右ペインのキャッシュ）。
+ * ペースとキャッシュの詳しい内容、他の項目（コンテキスト・ターン・エージェント・API換算額）は右ペインで見る。
+ *
+ * 帯（AbovePrompt）: 1 行。5時間枠（R1）・リセットまで（R4）・7日枠（R2）・ペース予測（R5）・キャッシュ切れまで（P2）。
+ *   しきい値で色が変わる（R6）。右端の「詳しく ›」（d キー）で右ペインを開く
+ * Pane: タブで 上限（ペースの棒・グラフ）/ キャッシュ / コンテキスト / ターン / エージェント / 換算額。widget はひと目で分かる要約だけ
+ * トースト: 5時間枠 80%・90%、7日枠 70%、キャッシュ切れ 30 秒前
+ *
+ * 値の出どころ（本物の Mod）
+ * - session.measure / $.session.usage(): rateLimits（five_hour / seven_day の percentUsed・resetsAt）、
+ *   context（tokens / window / percent、breakdown: 'summary'）、promptCache（isWarm / expiresAt / ttl / lastMissCauses / recacheTokens）、cost.usd
+ * - turn.complete の usage（ターンごとのトークン）、前ターンとの差で「このターンの5時間枠消費」
+ * - $.agent.list() の AgentInfo（tokenCount / tokenSamples / usage / cost）
+ * - ペース（%/時）・予測・日別の値は Mod 側で計算し、$.store に保存する
+ */
+
+// ───────── 計算の補助（本物の Mod にもそのまま移せる純粋な関数） ─────────
+const pad2 = n => String(n).padStart(2, '0')
+const fmtDur = min => `${Math.floor(min / 60)}:${pad2(Math.round(min % 60))}`
+const fmtSec = s => `${Math.floor(s / 60)}:${pad2(s % 60)}`
+const addMin = (hhmm, m) => { const [h0, m0] = hhmm.split(':').map(Number); const t = h0 * 60 + m0 + Math.round(m); return `${Math.floor(t / 60) % 24}:${pad2(t % 60)}` }
+const level = (pct, [warn, crit]) => (pct >= crit ? 'error' : pct >= warn ? 'warning' : 'success')
+const markOf = lv => (lv === 'error' ? '✗' : lv === 'warning' ? '△' : '●')
+const chartColor = lv => (lv === 'error' ? 'critical' : lv === 'warning' ? 'warning' : 'good')
+const tok = n => ModCharts.compact(n)
+const usd = n => `$${n.toFixed(2)}`
+const FIVE_TH = [80, 90]
+const WEEK_TH = [70, 90]
+
+/** ペースの予測: 今の消費速度で上限に届く時刻と、リセットまで持たせるための目安。 */
+function paceOf(five, now) {
+  const remaining = 100 - five.pct
+  const hoursLeft = five.resetsIn / 60
+  const target = remaining / hoursLeft                         // リセットまで持たせる %/時
+  const etaMin = five.rate > 0 ? (remaining / five.rate) * 60 : Infinity
+  const willHit = etaMin < five.resetsIn
+  const atReset = Math.min(100, Math.round(five.pct + five.rate * hoursLeft))
+  return { target, etaMin, willHit, etaClock: willHit ? addMin(now, etaMin) : null, atReset }
+}
+
+// ───────── ペースのグラフ（Svg の文字列を作る純粋な関数。本物の Mod にもそのまま移せる） ─────────
+// 色は ModCharts と同じ値。フックは配色を知らないので、ライト／ダークを @media で切り替える
+const TONE = {
+  text: ['#1f1e1d', '#f5f4ef'], text2: ['#73726c', '#a6a39b'], grid: ['#ebe9e1', '#3b3a37'], track: ['#ebe9e1', '#3b3a37'],
+  s1: ['#257de0', '#338ced'], muted: ['#9c9a92', '#77756e'], good: ['#0aac23', '#0aac23'], warning: ['#f2a600', '#fbb315'], critical: ['#dc3c3d', '#eb6263'], surface: ['#ffffff', '#30302e'],
+}
+const toneCss = () => {
+  const rules = i => Object.entries(TONE).map(([k, v]) => `.f-${k}{fill:${v[i]}}.s-${k}{stroke:${v[i]}}`).join('')
+  return `<style>text{font-family:system-ui,'Segoe UI','Yu Gothic UI',sans-serif;font-size:11px;font-variant-numeric:tabular-nums}${rules(0)}@media (prefers-color-scheme: dark){${rules(1)}}</style>`
+}
+const toneOf = lv => (lv === 'error' ? 'critical' : lv === 'warning' ? 'warning' : 'good')
+
+/** ペース棒: 濃い部分が今の使用量、薄い部分がリセットまでに増える予測。100% に届くなら端に赤い印。 */
+function paceBarSvg(pct, projected, lv, width = 140) {
+  const h = 16, y = 4, bh = 8, X = v => Math.round((Math.min(v, 100) / 100) * width * 10) / 10
+  const tone = toneOf(lv)
+  let body = `<rect x="0" y="${y}" width="${width}" height="${bh}" rx="4" class="f-track"/>`
+  body += `<rect x="0" y="${y}" width="${X(projected)}" height="${bh}" rx="4" class="f-${tone}" opacity=".32"/>`
+  body += `<rect x="0" y="${y}" width="${X(pct)}" height="${bh}" rx="4" class="f-${tone}"/>`
+  if (projected >= 100) body += `<rect x="${width - 3}" y="1" width="3" height="${h - 2}" rx="1" class="f-critical"/>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${h}" width="${width}" height="${h}">${toneCss()}${body}</svg>`
+}
+
+/** ターミナル版のペース棒: █ 今の使用量、▒ リセットまでの予測、░ 残り。 */
+function paceBarText(pct, projected, width = 12) {
+  const used = Math.round((pct / 100) * width), proj = Math.max(used, Math.round((Math.min(projected, 100) / 100) * width))
+  return '█'.repeat(used) + '▒'.repeat(proj - used) + '░'.repeat(width - proj)
+}
+
+/**
+ * ペースのグラフ: 横軸が 5時間枠の時刻、縦軸が使用率。
+ * 実線 = 今までの使用量、点線 = このペースで続けた場合の予測、灰色の点線 = 均等に使った場合。上の赤い線が上限。
+ */
+function paceChartSvg(five, p, { width = 320, height = 196 } = {}) {
+  const left = 34, right = 14, top = 22, bottom = 40 // 下に時刻と凡例
+  const pw = width - left - right, ph = height - top - bottom
+  const nowT = 300 - five.resetsIn
+  const X = t => Math.round((left + (t / 300) * pw) * 10) / 10
+  const Y = v => Math.round((top + ph - (Math.min(v, 100) / 100) * ph) * 10) / 10
+  const [h0, m0] = five.start.split(':').map(Number)
+  let b = ''
+  for (const v of [0, 25, 50, 75]) b += `<line x1="${left}" x2="${width - right}" y1="${Y(v)}" y2="${Y(v)}" class="s-grid"/><text x="${left - 6}" y="${Y(v) + 4}" text-anchor="end" class="f-text2">${v}%</text>`
+  b += `<line x1="${left}" x2="${width - right}" y1="${Y(100)}" y2="${Y(100)}" class="s-critical" stroke-width="1.5"/><text x="${left - 6}" y="${Y(100) + 4}" text-anchor="end" class="f-critical">上限</text>`
+  const axisY = top + ph + 14
+  // 時刻の目盛り（今の時刻と重なるものは出さない）
+  for (let hr = 0; hr <= 5; hr++) if (Math.abs(hr * 60 - nowT) > 25) b += `<text x="${X(hr * 60)}" y="${axisY}" text-anchor="middle" class="f-text2">${(h0 + hr) % 24}:${pad2(m0)}</text>`
+  // 均等に使った場合
+  b += `<line x1="${X(0)}" y1="${Y(0)}" x2="${X(300)}" y2="${Y(100)}" class="s-muted" stroke-width="1.5" stroke-dasharray="3 4"/>`
+  // 今
+  b += `<line x1="${X(nowT)}" x2="${X(nowT)}" y1="${top}" y2="${top + ph}" class="s-text2" stroke-width="1" opacity=".5"/><text x="${X(nowT)}" y="${axisY}" text-anchor="middle" class="f-text" font-weight="600">今 ${addMin(five.start, nowT)}</text>`
+  // 実績
+  const pts = five.history.map((v, i) => [i === five.history.length - 1 ? nowT : i * 30, v])
+  b += `<path d="M${pts.map(([t, v]) => `${X(t)} ${Y(v)}`).join('L')}" fill="none" class="s-s1" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`
+  // 予測
+  const tone = p.willHit ? (five.pct >= 90 ? 'critical' : 'warning') : 's1'
+  const endT = p.willHit ? nowT + p.etaMin : 300, endV = p.willHit ? 100 : p.atReset
+  b += `<line x1="${X(nowT)}" y1="${Y(five.pct)}" x2="${X(endT)}" y2="${Y(endV)}" class="s-${tone}" stroke-width="2.5" stroke-dasharray="5 4" stroke-linecap="round"/>`
+  if (p.willHit) {
+    b += `<path d="M${X(endT) - 5} ${Y(100) - 5}l10 10m0 -10l-10 10" class="s-critical" stroke-width="2.5" stroke-linecap="round"/>`
+    b += `<text x="${Math.min(X(endT), width - right)}" y="${Y(100) - 9}" text-anchor="${X(endT) > width - 60 ? 'end' : 'middle'}" class="f-critical" font-weight="600">${p.etaClock} に上限</text>`
+  } else {
+    b += `<circle cx="${X(300)}" cy="${Y(endV)}" r="3.5" class="f-s1"/><text x="${X(300) - 6}" y="${Y(endV) - 8}" text-anchor="end" class="f-s1" font-weight="600">リセット時 ${endV}%</text>`
+  }
+  // 今の値: 上限に近いときは線の下に書く（上の「上限」の文字と重ねない）
+  const below = five.pct >= 85
+  b += `<circle cx="${X(nowT)}" cy="${Y(five.pct)}" r="4.5" class="f-s1 s-surface" stroke-width="2"/><text x="${X(nowT) - 8}" y="${below ? Y(five.pct) + 16 : Y(five.pct) - 8}" text-anchor="end" class="f-text" font-weight="600">${five.pct}%</text>`
+  // 凡例（下）
+  const ly = height - 6
+  b += `<line x1="${left}" x2="${left + 16}" y1="${ly - 4}" y2="${ly - 4}" class="s-s1" stroke-width="2.5"/><text x="${left + 21}" y="${ly}" class="f-text2">今まで</text>`
+  b += `<line x1="${left + 70}" x2="${left + 86}" y1="${ly - 4}" y2="${ly - 4}" class="s-${tone}" stroke-width="2.5" stroke-dasharray="5 4"/><text x="${left + 91}" y="${ly}" class="f-text2">このペースの予測</text>`
+  b += `<line x1="${left + 188}" x2="${left + 204}" y1="${ly - 4}" y2="${ly - 4}" class="s-muted" stroke-width="1.5" stroke-dasharray="3 4"/><text x="${left + 209}" y="${ly}" class="f-text2">均等ペース</text>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">${toneCss()}${b}</svg>`
+}
+
+const CAUSE = {
+  ttl_expired_5m: '5分間 何も送らなかった（寿命切れ）',
+  ttl_expired_1h: '1時間 何も送らなかった（寿命切れ）',
+  tools_changed: 'ツールの一覧が変わった',
+  model_changed: 'モデルを切り替えた',
+  likely_server_side: 'サーバー側の都合（推定）',
+  unknown: '原因を特定できなかった',
+}
+
+// ───────── 場面 ─────────
+const BASE = {
+  now: '13:12', tab: 'limits', plan: 100,
+  five: { pct: 58, start: '10:00', resetAt: '15:00', resetsIn: 108, rate: 14, turnDelta: 2.4, history: [0, 7, 15, 22, 34, 41, 52, 58] },
+  week: { pct: 48, resetAt: '12/13(土) 9:00', resetsInText: '2日20時間', daysLeft: 2.8, daily: [6, 9, 3, 11, 0, 9, 10], days: ['木', '金', '土', '日', '月', '火', '水'] },
+  cache: { warm: true, leftSec: 212, ttl: '5m', hit: 0.86, recache: 84200, read: 1240000, write: 182000, uncached: 30200, miss: ['tools_changed'],
+    misses: [{ at: '12:34', cause: 'tools_changed', tokens: 61000 }, { at: '11:05', cause: 'ttl_expired_5m', tokens: 48000 }] },
+  context: { tokens: 82400, window: 200000, compactAt: 167000, compactions: [{ at: '11:42', before: 171000, after: 38000 }],
+    parts: [{ label: 'システム', value: 6200 }, { label: 'ツール', value: 14800 }, { label: 'MCP', value: 9100 }, { label: 'メモリ', value: 3300 }, { label: 'メッセージ', value: 49000 }] },
+  turns: [
+    { at: '12:21', text: 'ログイン画面のテストを追加', delta: 4.1, input: 3100, output: 9800, cacheRead: 61000, hit: 0.9 },
+    { at: '12:34', text: 'CI の失敗を調べて', delta: 6.8, input: 18400, output: 7200, cacheRead: 22000, hit: 0.42 },
+    { at: '12:48', text: '型エラーを直す', delta: 1.9, input: 1200, output: 3400, cacheRead: 70000, hit: 0.93 },
+    { at: '12:59', text: 'README を更新', delta: 1.2, input: 900, output: 2100, cacheRead: 74000, hit: 0.94 },
+    { at: '13:10', text: 'リファクタリングの計画', delta: 2.4, input: 2600, output: 5100, cacheRead: 79000, hit: 0.86 },
+  ],
+  agents: [
+    { name: 'Explore', desc: 'API の使い方を調査', tokens: 41200, window: 200000, samples: [2, 6, 11, 17, 22, 26, 30, 33, 35, 37, 38, 39, 40, 40, 41, 41], running: false },
+    { name: 'general-purpose', desc: 'テストを並列で修正', tokens: 18700, window: 200000, samples: [0, 1, 2, 4, 5, 7, 8, 9, 11, 12, 13, 15, 16, 17, 18, 19], running: true },
+  ],
+  cost: { session: 4.82, today: 12.4, week: 61.3, month: 214.7 },
+}
+
+const SCENARIOS = {
+  通常: BASE,
+  'ペースが速い': { ...BASE, five: { ...BASE.five, pct: 74, rate: 28, turnDelta: 6.8, history: [0, 9, 19, 30, 41, 53, 66, 74] } },
+  '上限間近': { ...BASE, five: { ...BASE.five, pct: 92, rate: 30, turnDelta: 7.5, history: [0, 12, 25, 38, 52, 66, 80, 92] }, week: { ...BASE.week, pct: 78, daily: [9, 14, 6, 15, 2, 14, 18] } },
+  'キャッシュ切れ間近': { ...BASE, cache: { ...BASE.cache, leftSec: 25 } },
+  'キャッシュ切れ': { ...BASE, cache: { ...BASE.cache, warm: false, leftSec: 0, hit: 0, miss: ['ttl_expired_5m'], misses: [{ at: '13:12', cause: 'ttl_expired_5m', tokens: 84200 }, ...BASE.cache.misses] } },
+  'データなし': { ...BASE, five: null, week: null, cache: null, context: { ...BASE.context, tokens: null, compactions: [] }, turns: [], agents: [], cost: { session: 0, today: 0, week: 0, month: 0 } },
+}
+
+ModMock.mount({
+  name: 'token-cost',
+  title: 'token-cost',
+  description: 'サブスクリプションの使用上限・ペース・キャッシュを、プロンプト上の帯と右ペインの詳細で表示する',
+  scenarios: SCENARIOS,
+  pane: { id: 'token-cost', title: '使用状況' },
+
+  // R6: しきい値を超えたときだけ知らせる（本物では session.measure の changed で判定し、同じしきい値は 1 回だけ）
+  toasts: s => {
+    const out = []
+    if (s.five && s.five.pct >= 90) out.push(`5時間枠が90%を超えました（リセットまで ${fmtDur(s.five.resetsIn)}）`)
+    else if (s.five && s.five.pct >= 80) out.push(`5時間枠が80%を超えました（リセットまで ${fmtDur(s.five.resetsIn)}）`)
+    if (s.week && s.week.pct >= 70) out.push(`7日枠が${s.week.pct}%です（リセット ${s.week.resetAt}）`)
+    if (s.cache && s.cache.warm && s.cache.leftSec <= 30) out.push(`キャッシュがあと${s.cache.leftSec}秒で切れます`)
+    return out
+  },
+
+  sites: {
+    // ───────── 帯: 1 行（常時） ─────────
+    AbovePrompt: async ($, e, next) => {
+      const { Box, Text, Button, Svg } = $.ui.resolve(e)
+      const s = $.mock.state
+      if (!s.five && !s.cache) return next(e) // 最初の応答まではデータがないので場所を取らない
+      const desk = e.surface !== 'terminal'
+      const sep = key => h(Text, { key, dimColor: true }, '│')
+
+      // 上段
+      const top = []
+      if (s.five) {
+        const lv = level(s.five.pct, FIVE_TH)
+        const elapsed = 1 - s.five.resetsIn / 300 // 5時間枠のうち経過した割合（目印の線 = 均等に使った場合の位置）
+        top.push(
+          h(Text, { key: 'm5', color: lv, bold: true }, markOf(lv)),
+          h(Text, { key: 'l5', dimColor: true }, '5h'),
+          desk
+            ? h(Svg, { key: 'b5', source: ModCharts.svg.stack([{ label: '使用', value: s.five.pct, color: chartColor(lv) }], { width: 64, thickness: 6, total: 100, marker: elapsed, legend: false }), alt: `5時間枠 ${s.five.pct}%`, width: 64, height: 14 })
+            : h(Text, { key: 'b5', color: lv }, ModCharts.text.bar(s.five.pct / 100, 6)),
+          h(Text, { key: 'p5', color: lv, bold: true, tabular: true }, `${s.five.pct}%`),
+          h(Text, { key: 'r5', dimColor: true, tabular: true }, `残り${fmtDur(s.five.resetsIn)}`),
+        )
+      }
+      if (s.week) {
+        const lv = level(s.week.pct, WEEK_TH)
+        top.push(sep('s1'), h(Text, { key: 'l7', dimColor: lv === 'success' }, '7d'), h(Text, { key: 'p7', color: lv === 'success' ? undefined : lv, dimColor: lv === 'success', bold: lv !== 'success', tabular: true }, `${s.week.pct}%`))
+      }
+      if (s.five) {
+        const p = paceOf(s.five, s.now)
+        const lv = p.willHit ? (s.five.pct >= 90 ? 'error' : 'warning') : 'success'
+        top.push(sep('s2'), p.willHit
+          ? h(Text, { key: 'pc', color: lv, bold: true }, `△ ${p.etaClock}に上限`)
+          : h(Box, { key: 'pc', gap: 1 }, h(Text, { color: 'success' }, '✓'), h(Text, { dimColor: true }, desk ? `リセット時 ${p.atReset}%` : `終了時${p.atReset}%`)))
+      }
+      if (s.cache) {
+        const c = s.cache
+        top.push(sep('s3'), c.warm
+          ? h(Text, { key: 'cc', color: c.leftSec <= 60 ? 'warning' : undefined, dimColor: c.leftSec > 60, bold: c.leftSec <= 60, tabular: true }, desk ? `⏱ キャッシュ ${fmtSec(c.leftSec)}` : `⏱${fmtSec(c.leftSec)}`)
+          : h(Text, { key: 'cc', dimColor: true }, desk ? '○ キャッシュ切れ' : '○切れ'))
+      }
+      // 「詳しく ›」: 本物では $.ui.open({ id: 'token-cost' }) で右ペインを開く（モックではペインを常に描いている）
+      const more = h(Button, { key: 'more', plain: true, hotkey: 'd', dimColor: true, onPress: () => $.mock.set({ tab: 'limits' }) }, '詳しく ›')
+      return h(Box, { gap: 1, alignItems: 'center' }, ...top, h(Box, { key: 'sp', flexGrow: 1 }), more)
+    },
+
+    // ───────── 右ペイン: 詳細 ─────────
+    Pane: async ($, e, next) => {
+      const ui = $.ui.resolve(e)
+      const { Box, Text, Svg, Select, Markdown, Progress } = ui
+      const c = ModComponents.create({ h, ui, surface: e.surface, charts: ModCharts })
+      const s = $.mock.state
+      const desk = e.surface !== 'terminal'
+      const heading = (key, text) => h(Text, { key, bold: true, size: 'heading' }, text)
+      const note = (key, text) => h(Text, { key, dimColor: true, size: 'footnote' }, text)
+
+      // widget: ひと目で分かる要約だけ（ボタンは置かない）
+      if (e.props.placement === 'widget') {
+        if (!s.five) return h(Text, { dimColor: true }, '使用状況は最初の応答のあとに表示されます')
+        const lv = level(s.five.pct, FIVE_TH)
+        return h(Box, { gap: 1, alignItems: 'center' },
+          h(Svg, { source: ModCharts.svg.ring(s.five.pct / 100, { size: 40, thickness: 5, thresholds: [0.8, 0.9], value: false }), alt: `5時間枠 ${s.five.pct}%`, width: 40, height: 40 }),
+          h(Box, { flexDirection: 'column' },
+            h(Text, { size: 'heading', tabular: true, color: lv === 'success' ? undefined : lv }, `${s.five.pct}%`),
+            h(Text, { dimColor: true, size: 'caption', tabular: true }, `残り${fmtDur(s.five.resetsIn)}${s.cache && s.cache.warm ? ` ・ ⏱${fmtSec(s.cache.leftSec)}` : ''}`)))
+      }
+
+      const tabs = c.tabs({ prefix: 'tab', value: s.tab, onSelect: id => $.mock.set({ tab: id }), items: [
+        { id: 'limits', label: '上限' }, { id: 'cache', label: 'キャッシュ' }, { id: 'context', label: 'コンテキスト' },
+        { id: 'turns', label: 'ターン' }, { id: 'agents', label: 'エージェント' }, { id: 'cost', label: '換算額' },
+      ] })
+
+      const empty = text => h(Box, { flexDirection: 'column', gap: 1 }, tabs, h(Text, { dimColor: true }, text))
+      let body = []
+
+      if (s.tab === 'limits') {
+        if (!s.five) return empty('まだデータがありません。最初の応答のあとに、5時間枠・7日枠の使用率とリセット時刻が表示されます（サブスクリプションのみ）。')
+        const p = paceOf(s.five, s.now)
+        const lv5 = level(s.five.pct, FIVE_TH), lv7 = level(s.week.pct, WEEK_TH)
+        const verdict = p.willHit
+          ? h(Text, { key: 'v', color: lv5 === 'error' ? 'error' : 'warning' }, `△ 今のペース（${s.five.rate}%/時）だと ${p.etaClock} に上限に達します。リセット（${s.five.resetAt}）まで持たせるには ${Math.floor(p.target)}%/時 以下に。`)
+          : h(Text, { key: 'v', color: 'success' }, `✓ 今のペース（${s.five.rate}%/時）ならリセットまで持ちます。リセット時の予測は ${p.atReset}%。`)
+        body = desk ? [
+          h(Box, { key: 'g', gap: 2 },
+            h(Box, { flexDirection: 'column', alignItems: 'center' },
+              h(Svg, { source: ModCharts.svg.gauge(s.five.pct / 100, { width: 140, thresholds: [0.8, 0.9], caption: '5時間枠' }), alt: `5時間枠 ${s.five.pct}%`, width: 140 }),
+              h(Text, { dimColor: true, size: 'footnote', tabular: true }, `リセット ${s.five.resetAt}（残り${fmtDur(s.five.resetsIn)}）`)),
+            h(Box, { flexDirection: 'column', alignItems: 'center' },
+              h(Svg, { source: ModCharts.svg.gauge(s.week.pct / 100, { width: 140, thresholds: [0.7, 0.9], caption: '7日枠' }), alt: `7日枠 ${s.week.pct}%`, width: 140 }),
+              h(Text, { dimColor: true, size: 'footnote', tabular: true }, `リセット ${s.week.resetAt}`))),
+          verdict,
+          // ペースの棒: 濃い部分が今、薄い部分がリセットまでの予測
+          // ペインは幅が狭い（約 340px）ので、棒と文字は上下に分ける
+          h(Box, { key: 'pb', flexDirection: 'column' },
+            h(Svg, { source: paceBarSvg(s.five.pct, p.willHit ? 100 : p.atReset, lv5, 300), alt: `今 ${s.five.pct}%、このペースだと ${p.willHit ? `100%（${p.etaClock}）` : `${p.atReset}%（${s.five.resetAt}）`}`, width: 300, height: 16 }),
+            h(Box, { gap: 1 },
+              h(Text, { tabular: true }, `今 ${s.five.pct}% →`),
+              h(Text, { tabular: true, color: p.willHit ? (lv5 === 'error' ? 'error' : 'warning') : undefined, bold: p.willHit }, p.willHit ? `100%（${p.etaClock}）` : `${p.atReset}%（${s.five.resetAt}）`),
+              h(Text, { dimColor: true, tabular: true }, `· 今回 +${s.five.turnDelta}%`))),
+          heading('h1', '5時間枠のペース'),
+          h(Svg, { key: 'pace', source: paceChartSvg(s.five, p), alt: `5時間枠のペース。今 ${s.five.pct}%、${p.willHit ? `このペースだと ${p.etaClock} に上限` : `リセット時の予測 ${p.atReset}%`}`, width: 320 }),
+          note('pn', '青い実線が今までの使用量、点線がこのペースで続けた場合の予測です。灰色の点線（均等ペース）より上にいるほど、使うのが速いことを表します。'),
+          heading('h1b', '1時間あたりの消費'),
+          h(Svg, { key: 'rate', source: ModCharts.svg.bars([
+            { label: '今のペース', value: s.five.rate, display: `${s.five.rate}%/時`, color: p.willHit ? 'warning' : 'series1' },
+            { label: '持たせる目安', value: Math.floor(p.target), display: `${Math.floor(p.target)}%/時`, color: 'muted' },
+          ], { width: 320, labelWidth: 84, max: Math.max(s.five.rate, p.target) * 1.15 }), alt: `今のペース ${s.five.rate}%/時、目安 ${Math.floor(p.target)}%/時`, width: 320 }),
+          note('rn', p.willHit ? `目安より ${s.five.rate - Math.floor(p.target)}%/時 速いペースです。` : `目安まで ${Math.floor(p.target) - s.five.rate}%/時 の余裕があります。`),
+          heading('h2', '7日枠: 日ごとの消費'),
+          h(Svg, { key: 'cols', source: ModCharts.svg.columns(s.week.daily, { x: s.week.days, highlightLast: true, format: v => `${v}%`, width: 320, height: 110 }), alt: `7日枠の日ごとの消費。今日 ${s.week.daily[6]}%`, width: 320, isInteractive: true }),
+          note('n1', `残り${s.week.resetsInText}で ${100 - s.week.pct}%。1日あたり ${Math.floor((100 - s.week.pct) / s.week.daysLeft)}% までなら持ちます。`),
+        ] : [
+          c.meter({ key: 'm5', label: `5時間枠 残り${fmtDur(s.five.resetsIn)}`, ratio: s.five.pct / 100, thresholds: [0.8, 0.9] }),
+          c.meter({ key: 'm7', label: `7日枠 〜${s.week.resetAt}`, ratio: s.week.pct / 100, thresholds: [0.7, 0.9] }),
+          verdict,
+          h(Text, { key: 'h1', bold: true }, '5時間枠のペース'),
+          h(Box, { key: 'pb', gap: 1 }, h(Text, { color: lv5 }, paceBarText(s.five.pct, p.willHit ? 100 : p.atReset, 20)), h(Text, { tabular: true }, `${s.five.pct}% → ${p.willHit ? `100%（${p.etaClock}）` : `${p.atReset}%（${s.five.resetAt}）`}`), h(Text, { dimColor: true, tabular: true }, `今回+${s.five.turnDelta}%`)),
+          note('pl', '█ 今まで  ▒ このペースの予測  ░ 残り'),
+          h(Box, { key: 'rt', flexDirection: 'column' },
+            h(Box, { gap: 1 }, h(Box, { width: 14 }, h(Text, { dimColor: true }, '今のペース')), h(Text, { color: p.willHit ? 'warning' : 'claude' }, ModCharts.text.bar(s.five.rate / Math.max(s.five.rate, p.target), 12)), h(Text, { tabular: true }, `${s.five.rate}%/時`)),
+            h(Box, { gap: 1 }, h(Box, { width: 14 }, h(Text, { dimColor: true }, '持たせる目安')), h(Text, { dimColor: true }, ModCharts.text.bar(p.target / Math.max(s.five.rate, p.target), 12)), h(Text, { tabular: true }, `${Math.floor(p.target)}%/時`))),
+          h(Text, { key: 'h1c', bold: true }, '5時間枠の推移'),
+          h(Box, { key: 'br', flexDirection: 'column' }, ...ModCharts.text.braille(s.five.history, 24, 3, { min: 0, max: 100 }).map((l, i) => h(Text, { key: `br${i}`, color: lv5 }, l))),
+          h(Text, { key: 'h2', bold: true }, '7日枠: 日ごとの消費'),
+          h(Box, { key: 'cl', flexDirection: 'column' }, ...ModCharts.text.columns(s.week.daily, 3).map((l, i) => h(Text, { key: `cl${i}`, color: lv7 === 'success' ? 'claude' : lv7 }, l.split('').map(ch => ch + ch).join(' '))), h(Text, { dimColor: true }, s.week.days.join(' '))), // 曜日は全角 2 セルなので棒も 2 セル幅にそろえる
+          note('n1', `1日あたり ${Math.floor((100 - s.week.pct) / s.week.daysLeft)}% までなら持ちます`),
+        ]
+      }
+
+      if (s.tab === 'cache') {
+        const k = s.cache
+        if (!k) return empty('まだデータがありません。最初の応答のあとに、プロンプトキャッシュの状態が表示されます。')
+        const ttlSec = k.ttl === '5m' ? 300 : 3600
+        const ttlText = k.ttl === '5m' ? '5分' : '1時間'
+        const totalIn = k.read + k.write + k.uncached
+        const readRatio = k.read / totalIn
+        const worst = s.turns.length ? s.turns.reduce((a, t) => (t.hit < a.hit ? t : a)) : null
+        const lowHit = 0.6
+        // 1. 今の状態（残り時間を減っていく棒で）
+        const status = k.warm
+          ? h(Progress, { key: 'st', label: 'キャッシュの残り時間', value: k.leftSec, max: ttlSec, valueText: `${fmtSec(k.leftSec)} / ${ttlText}`, color: k.leftSec <= 60 ? 'warning' : 'success' })
+          : h(Text, { key: 'st', color: 'warning', bold: true }, `○ キャッシュは切れています（${CAUSE[k.miss[0]] || k.miss[0]}）`)
+        body = [
+          status,
+          // キャッシュの要約
+          h(Text, { key: 'sum', tabular: true }, k.warm ? `直近のヒット率 ${Math.round(k.hit * 100)}% · 切れると再読込 ${tok(k.recache)} tokens` : `次の送信で再読込 ${tok(k.recache)} tokens`),
+          note('what', `キャッシュは、直前までの会話を一時保存しておく仕組みです。保存がある間に送ると、会話の読み直しが安く済み、5時間枠の消費が減ります。最後の送信から${ttlText}で切れます。`),
+          k.warm
+            ? h(Text, { key: 'tip', color: k.leftSec <= 60 ? 'warning' : undefined }, `${fmtSec(k.leftSec)} 以内に送れば、${tok(k.recache)} tokens の読み直しを避けられます。`)
+            : h(Text, { key: 'tip', color: 'warning' }, `次の送信で ${tok(k.recache)} tokens を読み直すため、5時間枠をいつもより多く使います。`),
+
+          // 2. どれだけ効いているか
+          heading('h1', 'キャッシュの効き具合（このセッション）'),
+          desk
+            ? h(Svg, { key: 'stk', source: ModCharts.svg.stack([
+                { label: 'キャッシュから読めた', value: k.read, color: 'good' },
+                { label: '新しく保存した', value: k.write, color: 'series4' },
+                { label: 'キャッシュなし', value: k.uncached, color: 'series2' },
+              ], { width: 320, thickness: 14, format: tok }), alt: `入力のうち ${Math.round(readRatio * 100)}% をキャッシュから読めました`, width: 320, isInteractive: true })
+            : h(Box, { key: 'stk', flexDirection: 'column' }, ...[['キャッシュから読めた', k.read, 'success'], ['新しく保存した', k.write, 'warning'], ['キャッシュなし', k.uncached, 'error']].map(([l, v, col]) =>
+                h(Box, { key: `in-${l}`, gap: 1 }, h(Box, { width: 20 }, h(Text, { dimColor: true }, l)), h(Text, { color: col }, ModCharts.text.bar(v / totalIn, 12)), h(Text, { tabular: true }, tok(v))))),
+          h(Text, { key: 'eff', color: readRatio >= 0.8 ? 'success' : 'warning' }, `${readRatio >= 0.8 ? '✓' : '△'} 入力の ${Math.round(readRatio * 100)}% をキャッシュから読めています${readRatio >= 0.8 ? '（よく効いています）' : '（切れることが多いようです）'}`),
+
+          // 3. ターンごとに見る
+          heading('h2', 'ターンごとのヒット率'),
+          ...(s.turns.length ? [
+            desk
+              ? h(Svg, { key: 'hits', source: ModCharts.svg.bars(s.turns.map(t => ({ label: t.at, value: Math.round(t.hit * 100), display: `${Math.round(t.hit * 100)}%`, color: t.hit < lowHit ? 'warning' : 'good' })), { width: 320, labelWidth: 48, max: 100 }), alt: `ターンごとのヒット率。最低は ${worst.at} の ${Math.round(worst.hit * 100)}%`, width: 320, isInteractive: true })
+              : h(Box, { key: 'hits', flexDirection: 'column' }, ...s.turns.map(t => h(Box, { key: `h-${t.at}`, gap: 1 }, h(Text, { dimColor: true }, t.at), h(Text, { color: t.hit < lowHit ? 'warning' : 'success' }, ModCharts.text.bar(t.hit, 12)), h(Text, { tabular: true }, `${Math.round(t.hit * 100)}%`)))),
+            worst.hit < lowHit ? note('worst', `${worst.at}「${worst.text}」はヒット率 ${Math.round(worst.hit * 100)}% で、5時間枠を +${worst.delta}% 使いました。`) : null,
+          ] : [h(Text, { key: 'noturn', dimColor: true }, 'まだターンがありません')]),
+
+          // 4. 切れた記録
+          heading('h3', 'キャッシュが切れた記録'),
+          ...(k.misses.length
+            ? k.misses.map(m => h(Box, { key: `miss-${m.at}`, gap: 1 },
+                h(Text, { dimColor: true, tabular: true }, m.at),
+                h(Text, { wrap: 'truncate-end' }, CAUSE[m.cause] || m.cause),
+                h(Box, { flexGrow: 1 }),
+                h(Text, { dimColor: true, tabular: true }, `再読込 ${tok(m.tokens)}`)))
+            : [h(Text, { key: 'nomiss', dimColor: true }, 'まだキャッシュは切れていません')]),
+          note('hint', '席を外す前に、帯の ⏱ で残り時間を確認できます。'),
+        ]
+      }
+
+      if (s.tab === 'context') {
+        const x = s.context
+        if (x.tokens == null) return empty('まだデータがありません。最初の応答のあとに、コンテキストの使用量と内訳が表示されます。')
+        const ratio = x.tokens / x.window
+        const toCompact = x.compactAt - x.tokens
+        body = [
+          c.meter({ key: 'm', label: 'コンテキスト', ratio, valueText: `${Math.round(ratio * 100)}%（${tok(x.tokens)} / ${tok(x.window)}）`, variant: 'ring' }),
+          h(Text, { key: 'ac', color: toCompact < 20000 ? 'warning' : undefined }, `自動コンパクトまで あと ${tok(toCompact)} tokens`),
+          heading('h1', '内訳（推定）'),
+          desk
+            ? h(Svg, { key: 'stk', source: ModCharts.svg.stack(x.parts, { width: 320, total: x.window, marker: x.compactAt / x.window, format: tok }), alt: `コンテキストの内訳。メッセージ ${tok(x.parts[4].value)}`, width: 320, isInteractive: true })
+            : h(Box, { key: 'stk', flexDirection: 'column' }, ...x.parts.map(p => h(Box, { key: `p-${p.label}`, gap: 1 }, h(Box, { width: 12 }, h(Text, { dimColor: true }, p.label)), h(Text, { color: 'claude' }, ModCharts.text.bar(p.value / x.window, 14)), h(Text, { tabular: true }, tok(p.value))))),
+          note('n1', desk ? '点線は自動コンパクトが始まる位置' : `自動コンパクトは ${tok(x.compactAt)} で始まります`),
+          heading('h2', 'コンパクトの履歴'),
+          ...(x.compactions.length
+            ? x.compactions.map(k => h(Text, { key: `cp-${k.at}`, tabular: true }, `${k.at}  ${tok(k.before)} → ${tok(k.after)}（−${tok(k.before - k.after)}）`))
+            : [h(Text, { key: 'nocp', dimColor: true }, 'このセッションではまだコンパクトしていません')]),
+        ]
+      }
+
+      if (s.tab === 'turns') {
+        if (!s.turns.length) return empty('まだターンがありません。ターンが終わるたびに、5時間枠の消費とトークン数が追加されます。')
+        const max = Math.max(...s.turns.map(t => t.delta))
+        body = [
+          heading('h1', 'ターンごとの5時間枠の消費'),
+          desk
+            ? h(Svg, { key: 'bars', source: ModCharts.svg.bars(s.turns.map(t => ({ label: t.at, value: t.delta, display: `+${t.delta}%`, color: t.delta === max ? 'accent' : 'series1' })), { width: 320, labelWidth: 48 }), alt: `ターンごとの5時間枠の消費。最大 +${max}%`, width: 320, isInteractive: true })
+            : h(Box, { key: 'bars', flexDirection: 'column' }, ...s.turns.map(t => h(Box, { key: `tb-${t.at}`, gap: 1 }, h(Text, { dimColor: true }, t.at), h(Text, { color: t.delta === max ? 'warning' : 'claude' }, ModCharts.text.bar(t.delta / max, 12)), h(Text, { tabular: true }, `+${t.delta}%`)))),
+          heading('h2', '内訳'),
+          ...s.turns.slice().reverse().map(t => h(Box, { key: `t-${t.at}`, flexDirection: 'column' },
+            h(Box, { gap: 1 }, h(Text, { dimColor: true, tabular: true }, t.at), h(Text, { wrap: 'truncate-end', bold: t.delta === max }, t.text), h(Box, { flexGrow: 1 }), h(Text, { tabular: true, color: t.delta === max ? 'warning' : undefined }, `+${t.delta}%`)),
+            h(Text, { dimColor: true, size: 'footnote', tabular: true }, `入力 ${tok(t.input)} ・出力 ${tok(t.output)} ・キャッシュ ${tok(t.cacheRead)} ・ヒット ${Math.round(t.hit * 100)}%`))),
+          note('n1', '一番重いターンは、キャッシュのヒット率が低く入力が多い傾向があります'),
+        ]
+      }
+
+      if (s.tab === 'agents') {
+        if (!s.agents.length) return empty('このセッションではサブエージェントを使っていません。')
+        const total = s.agents.reduce((a, g) => a + g.tokens, 0)
+        body = [
+          heading('h1', 'サブエージェント'),
+          ...s.agents.map(g => h(Box, { key: `ag-${g.name}`, flexDirection: 'column', borderStyle: 'round', paddingX: 1 },
+            h(Box, { gap: 1, alignItems: 'center' },
+              h(Text, { color: g.running ? 'claude' : 'success', bold: true }, g.running ? '◐' : '✓'),
+              h(Text, { bold: true }, g.name), h(Box, { flexGrow: 1 }),
+              h(Text, { tabular: true }, `${tok(g.tokens)} tokens`)),
+            h(Text, { dimColor: true, wrap: 'truncate-end' }, g.desc),
+            h(Box, { gap: 1, alignItems: 'center' },
+              desk
+                ? h(Svg, { source: ModCharts.svg.sparkline(g.samples, { width: 120, height: 22, color: g.running ? 'accent' : 'series1' }), alt: `${g.name} のトークンの推移`, width: 120 })
+                : h(Text, { color: 'claude' }, ModCharts.text.spark(g.samples)),
+              h(Text, { dimColor: true, size: 'footnote', tabular: true }, `コンテキスト ${Math.round((g.tokens / g.window) * 100)}%`)))),
+          note('n1', `エージェント合計 ${tok(total)} tokens。5時間枠はメインの会話と共有です。`),
+        ]
+      }
+
+      if (s.tab === 'cost') {
+        const k = s.cost
+        const ratio = k.month / s.plan
+        body = [
+          h(Box, { key: 'big', gap: 1, alignItems: 'flex-end' }, h(Text, { bold: true, size: 'title', tabular: true }, usd(k.session)), h(Text, { dimColor: true }, 'このセッション（推定）')),
+          h(Markdown, { key: 'tbl', text: ['| 期間 | API料金に換算 |', '| --- | --- |', `| 今日 | ${usd(k.today)} |`, `| 今週 | ${usd(k.week)} |`, `| 今月 | ${usd(k.month)} |`].join('\n') }),
+          h(Select, { key: 'plan', label: 'プランの月額', value: String(s.plan), options: [{ value: '20', label: 'Pro（$20）' }, { value: '100', label: 'Max 5x（$100）' }, { value: '200', label: 'Max 20x（$200）' }], onSelect: v => $.mock.set({ plan: Number(v) }) }),
+          k.month ? h(Text, { key: 'cmp', color: ratio >= 1 ? 'success' : undefined }, ratio >= 1 ? `✓ 今月はプラン料金の ${ratio.toFixed(1)} 倍分を使っています` : `今月はプラン料金の ${Math.round(ratio * 100)}% 分です`) : null,
+          note('n1', 'API の定価で換算した推定値です。サブスクリプションでは、プランの範囲内の利用は請求されません。'),
+        ]
+      }
+
+      return h(Box, { flexDirection: 'column', gap: 1 }, tabs, ...body)
+    },
+  },
+})
+</script>
+</body>
+</html>
