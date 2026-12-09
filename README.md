@@ -38,6 +38,11 @@ claude --plugin-dir ./mods/bash-fail-status
 ./scripts/validate-all.ps1
 ```
 
+## ドキュメント
+
+- [Mod の表示をリッチにする方法](docs/rich-display.md)
+- [人気・おすすめ Mod のデザイン調査と分析](docs/popular-mods-design.md)
+
 ## 配布
 
 GitHub に push 後、利用者は次でインストールできます。
