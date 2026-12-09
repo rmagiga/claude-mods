@@ -51,6 +51,7 @@ Mod の表示を実装する前に、**本物の Mod と同じ書き方（`($, e
 
 書き方の見本:
 - [examples/usage-dashboard.html](examples/usage-dashboard.html): アプリ版のグラフを一通り並べたダッシュボード（グラフのギャラリーを兼ねる）
+- [examples/html-patterns.html](examples/html-patterns.html): カード・バッジ・ツールチップ・タブ・アコーディオン・ドロップダウン・表・ツリー・カンバンなど HTML でよくある表現を Mod の要素で組む見本（場面で 4 タブを切り替え）
 - [examples/context-meter.html](examples/context-meter.html): 帯・Pane・BesidePrompt・StatusLine・ToolUse を密度を変えて描き分ける最小例
 
 ### グラフ

@@ -23,6 +23,8 @@
     desktop: ['Box', 'Text', 'Button', 'Link', 'Input', 'Select', 'Code', 'Markdown', 'Progress', 'Client', 'Svg'],
     terminal: ['Box', 'Text', 'Button', 'Link', 'Input', 'Select', 'Code', 'Markdown', 'Progress', 'Client', 'Raster', 'Image'],
   }
+  /** Client モジュールが描けるツリーの要素（型定義 ClientElements）。 */
+  const CLIENT_ELEMENTS = ['Box', 'Text', 'Button', 'Link', 'Input', 'Select', 'Code', 'Markdown']
   const ALL_ELEMENTS = ['Box', 'Text', 'Button', 'Link', 'Input', 'Select', 'Code', 'Markdown', 'Progress', 'Client', 'Svg', 'Raster', 'Image', 'Shader']
 
   /** 描画サイトとサーフェス。terminalFullscreen は「ターミナルのフルスクリーン時だけ」。 */
@@ -245,6 +247,7 @@
     sub.issues = ctx.issues; sub.hoverRules = ctx.hoverRules
 
     if (t.missing) {
+      if (ctx.inClient) { issue(sub, 'skip', `Client のツリーでは ${name} を使えない（使えるのは ${ctx.siteElements.join(' / ')}）`); return }
       if (ALL_ELEMENTS.includes(name)) issue(sub, 'skip', `${name} は ${SURFACE_LABEL[ctx.surface]}にない要素（${ctx.surface === 'terminal' ? 'Svg → Raster / Unicode グリフ' : 'Raster / Image → Svg'} で代替）`)
       else issue(sub, 'skip', `${name} という要素はない`)
       return
@@ -287,7 +290,12 @@
     if (ctx.surface === 'terminal') { n.style.padding = n.style.padding || `calc(var(--mm-row) * 0) calc(var(--mm-cw) * 0.5)` }
   }
 
-  function hoverClass(ctx, hover, kind) {
+  // hover が効く範囲（型定義 BoxProps.hover）: 「いちばん近い key 付きの Box（自分を含む）」の上にポインタがあるとき。
+  // scope を付けると、その名前のグループ（同じ scope の要素・key がその名前の Box）のどれかの上にあるとき。
+  let kidSeq = 0
+  const scopeClass = name => `mm-scope-${String(name).replace(/[^\w-]/g, '_')}`
+
+  function hoverClass(ctx, hover, kind, selfKid) {
     if (!hover) return null
     const cls = `mm-hv${++ctx.hoverSeq}-${Math.random().toString(36).slice(2, 6)}`
     const decl = []
@@ -305,10 +313,58 @@
       if (hover.underline) decl.push('text-decoration:underline !important')
       if (hover.dimColor) decl.push('opacity:.55 !important')
     }
-    const sel = hover.scope ? `[data-mm-key="${CSS.escape(hover.scope)}"]:hover .${cls}` : `.${cls}:hover`
+    let sel
+    if (hover.scope) {
+      sel = `.mm-root:has(.${scopeClass(hover.scope)}:hover) .${cls}`
+    } else {
+      const kid = selfKid || ctx.nearestKid
+      if (kid) sel = `[data-mm-kid="${kid}"]:hover.${cls}, [data-mm-kid="${kid}"]:hover .${cls}`
+      else if (kind === 'button') sel = `.${cls}:hover`
+      else { issue(ctx, 'silent', 'hover が効かない: key 付きの Box の中に置くか、hover.scope でグループを指定する'); return null }
+    }
     ctx.hoverRules.push(`${sel}{${decl.join(';')}}`)
     if (ctx.surface === 'terminal') issue(ctx, 'info', 'hover はフルスクリーン以外のターミナルでは届かない。hotkey などの代わりを用意する')
     return cls
+  }
+
+  /** blur の条件（型定義 BoxProps.blur）。破るとツリーごと拒否される。 */
+  const BLUR_REFUSED_SITES = ['BesidePrompt', 'AskUserQuestion', 'Ask', 'Backdrop', 'Underlay']
+  function checkBlur(node, ctx) {
+    const p = node.props
+    if (BLUR_REFUSED_SITES.includes(ctx.site)) issue(ctx, 'skip', `blur は ${ctx.site} では使えない`)
+    if (ctx.tree) {
+      ctx.tree.blur++
+      if (ctx.tree.blur === 5) issue(ctx, 'skip', 'blur を付けた Box は 1 つのツリーに 4 個まで')
+      if (ctx.tree.hasNext && !ctx.tree.blurNextReported) { ctx.tree.blurNextReported = true; issue(ctx, 'skip', 'next(e)（エンジンの標準描画）を含むツリーでは blur を使えない') }
+    }
+    const isAbs = n => n && n.$$ === ELEMENT && n.type && n.type.name === 'Box' && n.props.position === 'absolute'
+    if (p.position !== 'absolute' && !node.children.some(isAbs)) issue(ctx, 'skip', 'blur を付けた Box は position="absolute" にするか、absolute の子を持たせる')
+    const bad = new Set()
+    const walk = (n, isRoot) => {
+      if (n === null || n === undefined || typeof n !== 'object') return
+      if (Array.isArray(n)) { n.forEach(c => walk(c, false)); return }
+      if (n.__next === NEXT) { bad.add('next(e)'); return }
+      if (n.$$ !== ELEMENT || !n.type) return
+      const t = n.type.name
+      if (t === 'Svg') { if (n.props.isInteractive) bad.add('isInteractive の Svg'); return }
+      if (t !== 'Box' && t !== 'Text') { bad.add(t); return }
+      if (t === 'Box' && !isRoot) {
+        if (n.props.blur !== undefined) bad.add('2 つ目の blur')
+        if (n.props.overflow === 'hidden') bad.add('overflow: "hidden"')
+      }
+      if (t === 'Box' && n.props.overflowX === 'scroll') bad.add('overflowX="scroll"')
+      if (n.props.hover && n.props.hover.display) bad.add('hover の display')
+      n.children.forEach(c => walk(c, false))
+    }
+    walk(node, true)
+    if (bad.size) issue(ctx, 'skip', `blur を付けた Box の中に置けるのは Box / Text / 操作できない Svg だけ（${[...bad].join('・')} がある）`)
+  }
+
+  function containsNext(n) {
+    if (!n || typeof n !== 'object') return false
+    if (Array.isArray(n)) return n.some(containsNext)
+    if (n.__next === NEXT) return true
+    return n.$$ === ELEMENT ? n.children.some(containsNext) : false
   }
 
   const RENDERERS = {
@@ -365,14 +421,21 @@
         s.setProperty('--mm-cw', '1ch')
         s.setProperty('--mm-row', '1.3em')
       }
-      if (p.blur) {
-        if (ctx.surface === 'desktop') s.filter = `blur(${p.blur}px)`
-        else issue(ctx, 'info', 'blur はターミナルではくっきり描かれる')
+      if (p.blur !== undefined) {
+        checkBlur(node, ctx)
+        // 1 セル = 1 列ぶんのぼかし半径
+        if (ctx.surface === 'desktop') s.filter = `blur(calc(${Math.max(0, p.blur)} * var(--mm-cw)))`
+        else issue(ctx, 'info', 'blur はターミナルではくっきり描かれる（ぼかしはアプリ版だけ）')
       }
-      if (p.key) n.dataset.mmKey = p.key
-      const hc = hoverClass(ctx, p.hover, 'box')
+      let kid
+      if (p.key) { kid = `k${++kidSeq}`; n.dataset.mmKid = kid; n.dataset.mmKey = p.key; n.classList.add(scopeClass(p.key)) }
+      if (p.hover && p.hover.scope) n.classList.add(scopeClass(p.hover.scope))
+      if (p.display === 'none' && p.hover && p.hover.display === 'flex' && !p.hover.scope && (kid || !ctx.nearestKid)) {
+        issue(ctx, 'silent', '見えない Box（display: "none"）にはポインタが乗らないので、hover で表示されない。key は外側の見えている Box に付ける')
+      }
+      const hc = hoverClass(ctx, p.hover, 'box', kid)
       if (hc) n.classList.add(hc)
-      n.appendChild(children(node, ctx, 'Box'))
+      n.appendChild(children(node, kid ? Object.assign({}, ctx, { nearestKid: kid }) : ctx, 'Box'))
       return n
     },
 
@@ -405,6 +468,7 @@
       if (p.wrap && p.wrap.startsWith('truncate')) { s.whiteSpace = 'nowrap'; s.overflow = 'hidden'; s.textOverflow = 'ellipsis'; s.minWidth = '0'; if (p.wrap === 'truncate-start') s.direction = 'rtl' }
       if (p.wrap === 'clip') { s.whiteSpace = 'nowrap'; s.overflow = 'hidden' }
       if (p.maxLines) { s.display = '-webkit-box'; s.webkitLineClamp = String(p.maxLines); s.webkitBoxOrient = 'vertical'; s.overflow = 'hidden' }
+      if (p.hover && p.hover.scope) n.classList.add(scopeClass(p.hover.scope))
       const hc = hoverClass(ctx, p.hover, 'text')
       if (hc) n.classList.add(hc)
       const sub = Object.assign({}, ctx, { inText: true })
@@ -432,7 +496,10 @@
         if (p.role === 'dismiss') n.classList.add('mm-dismiss')
       }
       if (p.label === undefined && node.children.length === 0) issue(ctx, 'skip', 'Button に label も子もない')
-      const hc = hoverClass(ctx, p.hover, 'text')
+      const bkid = `k${++kidSeq}`
+      n.dataset.mmKid = bkid
+      if (p.hover && p.hover.scope) n.classList.add(scopeClass(p.hover.scope))
+      const hc = hoverClass(ctx, p.hover, 'button', bkid)
       if (hc) n.classList.add(hc)
       if (ctx.placement === 'widget') issue(ctx, 'warn', 'widget（最小化表示）ではクリックが届かないことがある。ひと目で読める表示にする')
       if (typeof p.onPress === 'function') n.addEventListener('click', ev => { ev.stopPropagation(); ctx.act(() => p.onPress({ mock: true })) })
@@ -590,8 +657,11 @@
       if (p.flexGrow !== undefined) n.style.flexGrow = p.flexGrow
       issue(ctx, 'info', `Client "${p.module}" は描画スレッドで動く別モジュール（$ は使えない、1 回の描画は 1 秒以内）`)
       if (typeof fn === 'function') {
-        const { Box, Text } = resolveTable(ctx.surface)
-        n.appendChild(render(fn(p.props, { Box, Text, h }), ctx, 'Box'))
+        // Client のツリーで使える要素は ClientElements（ターミナルの表から Client / Raster / Image / Progress を除いたもの）。Svg はない
+        const allowed = ctx.site === 'BesidePrompt' ? ['Box', 'Text'] : CLIENT_ELEMENTS // BesidePrompt の Client は Box / Text だけ
+        const els = Object.assign(resolveTable(ctx.surface, allowed), { h })
+        const cctx = Object.assign({}, ctx, { inClient: true, siteElements: allowed, noHover: ctx.noHover, path: ctx.path.concat(`(${p.module})`) })
+        n.appendChild(render(fn(p.props, els), cctx, 'Box'))
       } else n.textContent = `Client: ${p.module}（ModMock.clients["${p.module}"] で中身を模擬できる）`
       return n
     },
@@ -687,8 +757,8 @@
     if (last < text.length) parent.appendChild(document.createTextNode(text.slice(last)))
   }
 
-  function resolveTable(surface) {
-    const allowed = ELEMENTS[surface]
+  function resolveTable(surface, only) {
+    const allowed = only || ELEMENTS[surface]
     const table = {}
     for (const name of ALL_ELEMENTS) table[name] = token(name, !allowed.includes(name))
     return new Proxy(table, { get: (t, k) => (typeof k === 'string' ? (t[k] || token(k, true)) : undefined) })
@@ -822,6 +892,8 @@
         ui: {
           resolve: e => resolveTable((e && e.surface) || surface),
           toast: text => { app.toasts.push(String(text)) },
+          copy: args => { app.flash = `コピーしました: ${String((args && args.text) || '').slice(0, 40)}`; return Promise.resolve({ isCopied: true }) },
+          ask: (question, options) => Promise.resolve(Array.isArray(options) ? options[0] : (options && options.options ? options.options[0] : '')),
           status: text => { app.statusText = text },
           open: () => ({ isPlaced: true }),
           close: () => { app.view.placement = 'closed'; app.rerender() },
@@ -854,6 +926,7 @@
       const cfg = this.config
       if (typeof cfg.toasts === 'function') for (const t of cfg.toasts(this.state) || []) this.toasts.push(String(t))
       if (typeof cfg.status === 'function') this.statusText = cfg.status(this.state)
+      if (this.flash) { this.toasts.push(this.flash); this.flash = undefined }
       const surfaces = this.view.surface === 'both' ? SURFACES : [this.view.surface]
       const built = []
       const issues = []
@@ -878,6 +951,7 @@
         issue(ctx, 'skip', `フックが throw した: ${res.error && res.error.message}`)
       }
       const before = issues.length
+      ctx.tree = { blur: 0, hasNext: containsNext(res.tree) }
       const frag = render(res.tree, ctx, 'Box')
       const node = el('div', 'mm-site')
       node.dataset.site = ctxBase.site

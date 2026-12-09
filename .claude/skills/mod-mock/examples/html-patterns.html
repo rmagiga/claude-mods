@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>html-patterns モック</title>
+<link rel="stylesheet" href="../kit/mod-mock.css">
+</head>
+<body>
+<div id="mod-mock"></div>
+<script src="../kit/mod-charts.js"></script>
+<script src="../kit/mod-mock.js"></script>
+<script>
+/*
+ * 例: HTML でよく使うリッチな表現を、Mod の要素だけで書く見本集。
+ * docs/html-patterns-in-mods.md の「○ 組み合わせで作れる」ものを実際に組んである。
+ *
+ * タブ: カード / 小さな部品 / 操作 / 一覧
+ * - 押す操作は Button + 状態（$.mock.set）。ホバーは key 付きの Box の中の hover。
+ * - 面（surface）の色のテーマキーはないので、カードは「枠だけ」か半透明の色（SOFT）にしている。
+ * - アプリ版とターミナル版で形を変えるところは desk ? … : … で分けている（バッジ・アバター・影など）。
+ */
+const SOFT = '#8881'          // 両モードに馴染む半透明の面（※ターミナルでの透明度は未確認）
+const TIP_BG = '#2b2b29'       // ツールチップは両モードとも暗い面に明るい文字
+const TIP_FG = '#f5f4ef'
+const avatarSvg = (initials, color) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28"><circle cx="14" cy="14" r="14" fill="${color}"/><text x="14" y="18.5" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" font-weight="600" fill="#fff">${initials}</text></svg>`
+
+const INITIAL = {
+  tab: 'card', seg: 'day', checks: { tests: true, lint: false, types: true }, open: { a: true, b: false },
+  menuOpen: false, model: 'Opus 5.5', count: 3, query: '', sortBy: 'name', tree: { src: true, test: false },
+  kanban: { todo: ['README を直す', '型を足す'], doing: ['テストを直す'], done: ['依存を更新'] },
+}
+
+ModMock.mount({
+  name: 'html-patterns',
+  title: 'html-patterns',
+  description: 'カード・バッジ・ツールチップ・タブ・アコーディオン・ドロップダウン・表・ツリー・カンバンなどを Mod の要素だけで組む見本',
+  scenarios: {
+    カード: INITIAL,
+    小さな部品: { ...INITIAL, tab: 'parts' },
+    操作: { ...INITIAL, tab: 'controls', menuOpen: true },
+    一覧: { ...INITIAL, tab: 'lists' },
+  },
+  pane: { id: 'patterns', title: 'Patterns' },
+
+  sites: {
+    Pane: async ($, e, next) => {
+      const { Box, Text, Button, Input, Select, Markdown, Progress, Svg } = $.ui.resolve(e)
+      const s = $.mock.state
+      const desk = e.surface !== 'terminal'
+      const set = patch => () => $.mock.set(patch)
+      const label = (t, note) => h(Box, { justifyContent: 'space-between' },
+        h(Text, { weight: 'semibold', bold: !desk }, t), note ? h(Text, { dimColor: true, size: 'caption' }, note) : null)
+      const block = (t, note, ...kids) => h(Box, { flexDirection: 'column', gap: desk ? 'sm' : 0 }, label(t, note), ...kids)
+
+      // ── バッジ: アプリ版は丸い枠、ターミナル版は背景色の文字（枠は 3 行になってしまうため）
+      const badge = (text, color) => desk
+        ? h(Box, { key: `b-${text}`, borderStyle: 'round', borderColor: color, paddingX: 1 }, h(Text, { color, size: 'footnote' }, text))
+        : h(Text, { key: `b-${text}`, backgroundColor: color, color: 'inverseText' }, ` ${text} `)
+
+      // ── タブ（セグメント）: 横並びの Button。選ばれたものだけ primary
+      const tabs = h(Box, { gap: 1, flexWrap: 'wrap' },
+        ...[['card', 'カード'], ['parts', '小さな部品'], ['controls', '操作'], ['lists', '一覧']].map(([id, t]) =>
+          h(Button, { key: `tab-${id}`, variant: s.tab === id ? 'primary' : undefined, hotkey: String(['card', 'parts', 'controls', 'lists'].indexOf(id) + 1), onPress: set({ tab: id }) }, t)))
+
+      let body
+      if (s.tab === 'card') {
+        body = [
+          block('枠だけのカード', 'borderStyle="round"',
+            h(Box, { borderStyle: 'round', paddingX: 1, paddingY: desk ? 'sm' : 0, flexDirection: 'column', gap: desk ? 'xs' : 0 },
+              h(Box, { justifyContent: 'space-between' }, h(Text, { bold: true }, 'テストを直す'), badge('実行中', 'claude')),
+              h(Text, { dimColor: true }, 'src/math.test.ts の 2 件が失敗しています'),
+              h(Box, { gap: 1, justifyContent: 'flex-end' },
+                h(Button, { key: 'skip', dimColor: true, onPress: () => {} }, 'あとで'),
+                h(Button, { key: 'go', variant: 'primary', onPress: () => {} }, '開く')))),
+
+          block('影付きのカード', desk ? 'blur の Box を下に重ねる' : 'ターミナルでは影なし',
+            h(Box, { minHeight: 4 },
+              desk ? h(Box, { position: 'absolute', top: 0.5, left: 0.8, right: -0.8, bottom: -0.5, blur: 1.2, backgroundColor: '#0004' }) : null,
+              h(Box, { borderStyle: 'round', backgroundColor: desk ? SOFT : undefined, paddingX: 1, paddingY: desk ? 'sm' : 0, flexDirection: 'column', flexGrow: 1 },
+                h(Text, { dimColor: true, size: 'caption' }, '今日のトークン'),
+                h(Text, { size: 'title', bold: !desk }, '296K')))),
+
+          block('発光する文字', desk ? 'blur（アプリ版のみ）' : 'くっきり描かれる',
+            h(Box, { height: 2, minWidth: 16 },
+              desk ? h(Box, { position: 'absolute', top: 0.3, left: 0, width: 13, height: 1.4, blur: 1, backgroundColor: '#d97757' }) : null,
+              h(Box, { position: 'absolute', top: 0, left: 1 }, h(Text, { bold: true, size: 'heading', color: desk ? undefined : 'claude' }, '● LIVE 録画中')))),
+
+          block('数字のタイル', null,
+            h(Box, { gap: 1 },
+              ...[['トークン', '296K', '▲ 12%', 'warning'], ['ツール', '129', '12 時間', 'subtle'], ['失敗', '2', '▼ 3', 'success']].map(([k, v, d, c]) =>
+                h(Box, { key: k, flexDirection: 'column', flexGrow: 1, borderStyle: 'round', paddingX: 1 },
+                  h(Text, { dimColor: true, size: 'caption' }, k),
+                  h(Text, { size: 'title', bold: !desk, tabular: true }, v),
+                  h(Text, { color: c, size: 'footnote' }, d))))),
+
+          block('コールアウト', 'borderStyle="quote"',
+            h(Box, { borderStyle: 'quote', borderColor: 'warning', paddingX: 1, flexDirection: 'column' },
+              h(Text, { color: 'warning', bold: true }, '△ 注意'),
+              h(Text, {}, '自動圧縮まで残り 8% です。'))),
+        ]
+      } else if (s.tab === 'parts') {
+        body = [
+          block('バッジ・チップ', desk ? '丸い枠' : '背景色の文字',
+            h(Box, { gap: 1, flexWrap: 'wrap' }, badge('成功', 'success'), badge('失敗', 'error'), badge('待ち', 'warning'), badge('Opus 5.5', 'suggestion'))),
+
+          block('件数バッジ', 'absolute で右上に重ねる',
+            h(Box, { gap: 3 },
+              ...[['受信箱', 3], ['レビュー', 12]].map(([t, n]) =>
+                h(Box, { key: t, paddingRight: 3, paddingTop: 1 },
+                  h(Text, {}, `✉ ${t}`),
+                  h(Box, { position: 'absolute', top: 0, right: 0 }, h(Text, { backgroundColor: 'error', color: 'inverseText', bold: true }, ` ${n} `)))))),
+
+          block('ステータスとキー表示', null,
+            h(Box, { gap: 2, flexWrap: 'wrap' },
+              h(Text, {}, h(Text, { color: 'success' }, '● '), '稼働中'),
+              h(Text, {}, h(Text, { color: 'warning' }, '◐ '), '待機'),
+              h(Text, {}, h(Text, { dimColor: true }, '○ '), '停止'),
+              h(Text, {}, h(Text, { inverse: true }, ' Ctrl '), ' + ', h(Text, { inverse: true }, ' K ')))),
+
+          block('アバター', desk ? 'Svg の円にイニシャル' : 'イニシャルの文字',
+            h(Box, { gap: 1, alignItems: 'center' },
+              ...[['RM', '#d97757'], ['AK', '#257de0'], ['SY', '#00a888']].map(([t, c]) => desk
+                ? h(Svg, { key: t, source: avatarSvg(t, c), alt: t, width: 28, height: 28 })
+                : h(Text, { key: t, backgroundColor: c, color: 'inverseText', bold: true }, ` ${t} `)),
+              h(Text, { dimColor: true }, '+4 人'))),
+
+          block('ツールチップ', desk ? '◉ にポインタを乗せる' : 'フルスクリーンのみ',
+            h(Box, { key: 'tip', paddingBottom: 3 },
+              h(Text, {}, '◉ コンテキスト 52%'),
+              h(Box, { position: 'absolute', top: 1, left: 2, display: 'none', hover: { display: 'flex' }, backgroundColor: TIP_BG, paddingX: 1, flexDirection: 'column' },
+                h(Text, { color: TIP_FG, bold: true }, '自動圧縮まで 43%'),
+                h(Text, { color: TIP_FG, dimColor: true }, 'messages が 31% を占めています')))),
+
+          block('ステッパー・タイムライン', null,
+            h(Box, { flexDirection: 'column' },
+              ...[['✓', '計画', 'success', '9:02'], ['✓', 'テストを実行', 'success', '9:05'], ['●', '失敗を直す', 'claude', 'いま'], ['○', 'コミット', 'subtle', '']].map(([g, t, c, time], i, all) =>
+                h(Box, { key: t, gap: 1 },
+                  h(Box, { flexDirection: 'column', width: 2 }, h(Text, { color: c, bold: true }, g), i < all.length - 1 ? h(Text, { dimColor: true }, '│') : null),
+                  h(Text, { bold: c === 'claude', dimColor: c === 'subtle' }, t),
+                  h(Text, { dimColor: true, size: 'caption' }, time))))),
+        ]
+      } else if (s.tab === 'controls') {
+        const MODELS = ['Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5']
+        body = [
+          block('セグメント', null,
+            h(Box, { gap: 0 }, ...[['day', '日'], ['week', '週'], ['month', '月']].map(([id, t]) =>
+              h(Button, { key: `seg-${id}`, variant: s.seg === id ? 'primary' : undefined, onPress: set({ seg: id }) }, t)))),
+
+          block('チェックボックス・トグル', 'Button のラベルを切り替える',
+            h(Box, { flexDirection: 'column' }, ...Object.entries({ tests: 'テストを実行', lint: 'Lint', types: '型チェック' }).map(([k, t]) =>
+              h(Button, { key: `chk-${k}`, plain: true, onPress: () => $.mock.set({ checks: { ...s.checks, [k]: !s.checks[k] } }) },
+                h(Text, { color: s.checks[k] ? 'claude' : 'subtle' }, s.checks[k] ? '☑ ' : '☐ '), t)))),
+
+          block('アコーディオン', null,
+            h(Box, { flexDirection: 'column' }, ...[['a', '失敗したテスト（2）', 'math.test.ts › add\nmath.test.ts › divide'], ['b', '変更したファイル（1）', 'src/math.ts']].map(([k, t, detail]) =>
+              h(Box, { key: `acc-${k}`, flexDirection: 'column' },
+                h(Button, { key: `accb-${k}`, plain: true, onPress: () => $.mock.set({ open: { ...s.open, [k]: !s.open[k] } }) }, `${s.open[k] ? '▾' : '▸'} ${t}`),
+                s.open[k] ? h(Box, { paddingLeft: 2 }, h(Text, { dimColor: true }, detail)) : null)))),
+
+          block('ドロップダウン', 'Button で開閉 + absolute のメニュー',
+            h(Box, { minHeight: s.menuOpen ? (desk ? 7 : 5) : 1 },
+              h(Button, { key: 'menu', onPress: set({ menuOpen: !s.menuOpen }) }, `${s.model} ${s.menuOpen ? '▴' : '▾'}`),
+              s.menuOpen ? h(Box, { position: 'absolute', top: desk ? 2 : 1, left: 0, flexDirection: 'column', borderStyle: 'round', backgroundColor: TIP_BG, paddingX: 1 },
+                ...MODELS.map(m => h(Button, { key: `m-${m}`, plain: true, onPress: set({ model: m, menuOpen: false }) }, h(Text, { color: TIP_FG }, `${m === s.model ? '✓' : '  '} ${m}`)))) : null)),
+
+          block('数値の増減（スライダーの代わり）', 'つまみのドラッグは Client の中だけ',
+            h(Box, { gap: 1, alignItems: 'center' },
+              h(Button, { key: 'dec', hotkey: '-', onPress: set({ count: Math.max(0, s.count - 1) }) }, '−'),
+              h(Box, { flexGrow: 1 }, h(Progress, { label: '並列数', value: s.count, max: 8, valueText: `${s.count} / 8` })),
+              h(Button, { key: 'inc', hotkey: '+', onPress: set({ count: Math.min(8, s.count + 1) }) }, '＋'))),
+
+          block('セレクト', null, h(Select, { key: 'model-select', label: 'モデル', value: s.model, options: MODELS.map(m => ({ value: m })), onSelect: v => $.mock.set({ model: v }) })),
+
+          block('コピーボタン', '$.ui.copy',
+            h(Box, { gap: 1, alignItems: 'center', borderStyle: 'round', paddingX: 1 },
+              h(Box, { flexGrow: 1 }, h(Text, { mono: true, wrap: 'truncate-end' }, 'npm test -- --watch')),
+              h(Button, { key: 'copy', plain: true, onPress: press => $.ui.copy({ text: 'npm test -- --watch', surface: press.surface }) }, '⧉ コピー'))),
+        ]
+      } else {
+        const FILES = [['math.ts', 18, 7], ['math.test.ts', 12, 3], ['package.json', 4, 1], ['README.md', 2, 0]]
+          .filter(([n]) => n.includes(s.query))
+          .sort((a, b) => (s.sortBy === 'name' ? a[0].localeCompare(b[0]) : b[s.sortBy === 'read' ? 1 : 2] - a[s.sortBy === 'read' ? 1 : 2]))
+        const col = (t, id, w) => h(Box, { key: `h-${id}`, width: w }, h(Button, { key: `sort-${id}`, plain: true, dimColor: s.sortBy !== id, onPress: set({ sortBy: id }) }, `${t}${s.sortBy === id ? ' ▾' : ''}`))
+        body = [
+          block('絞り込みと並べ替えできる表', '見出しを押すと並べ替え',
+            h(Input, { key: 'q', placeholder: 'ファイル名で絞り込む', value: s.query, onInput: v => $.mock.set({ query: v }), onSubmit: v => $.mock.set({ query: v }) }),
+            h(Box, { flexDirection: 'column' },
+              h(Box, {}, col('ファイル', 'name', 18), col('読む', 'read', 8), col('編集', 'edit', 8)),
+              ...FILES.map(([n, r, w], i) => h(Box, { key: `row-${n}`, backgroundColor: i % 2 ? SOFT : undefined },
+                h(Box, { width: 18 }, h(Text, { wrap: 'truncate-end' }, n)), h(Box, { width: 8 }, h(Text, { tabular: true }, String(r))), h(Box, { width: 8 }, h(Text, { tabular: true }, String(w))))),
+              FILES.length ? null : h(Text, { dimColor: true }, '一致するファイルはありません'))),
+
+          block('クリックできるリスト', 'Button plain + key',
+            h(Box, { flexDirection: 'column' }, ...[['テストを直す', '2 分前'], ['README の更新', '1 時間前'], ['依存関係の整理', '昨日']].map(([t, ago]) =>
+              h(Button, { key: `ls-${t}`, plain: true, onPress: () => {} }, `${t} `, h(Text, { dimColor: true }, ago))))),
+
+          block('ツリー', null,
+            h(Box, { flexDirection: 'column' },
+              ...[['src', ['math.ts', 'index.ts']], ['test', ['math.test.ts']]].flatMap(([dir, files]) => [
+                h(Button, { key: `dir-${dir}`, plain: true, onPress: () => $.mock.set({ tree: { ...s.tree, [dir]: !s.tree[dir] } }) }, `${s.tree[dir] ? '▾' : '▸'} ${dir}/`),
+                ...(s.tree[dir] ? files.map((f, i) => h(Text, { key: `f-${f}`, dimColor: true }, `  ${i === files.length - 1 ? '└─' : '├─'} ${f}`)) : []),
+              ]))),
+
+          block('カンバン', '→ で次の列へ（ドラッグは Client の中だけ）',
+            h(Box, { gap: 1 }, ...[['todo', '未着手', 'doing'], ['doing', '作業中', 'done'], ['done', '完了', null]].map(([k, t, nextCol]) =>
+              h(Box, { key: `col-${k}`, flexDirection: 'column', flexGrow: 1, flexShrink: 1, minWidth: 10, gap: desk ? 'xs' : 0 },
+                h(Text, { dimColor: true, size: 'caption' }, `${t}  ${s.kanban[k].length}`),
+                ...s.kanban[k].map(card => h(Box, { key: `card-${card}`, borderStyle: 'round', paddingX: 1, flexDirection: 'column' },
+                  h(Text, { size: 'footnote' }, card),
+                  nextCol ? h(Button, { key: `mv-${card}`, plain: true, dimColor: true, onPress: () => $.mock.set({ kanban: { ...s.kanban, [k]: s.kanban[k].filter(c => c !== card), [nextCol]: [...s.kanban[nextCol], card] } }) }, '→') : null)))))),
+
+          block('Markdown の表', '両サーフェスで描ける',
+            h(Markdown, { text: '| 項目 | 値 |\n| --- | ---: |\n| 成功 | 40 |\n| 失敗 | 2 |' })),
+        ]
+      }
+
+      return h(Box, { flexDirection: 'column', gap: desk ? 'md' : 1 }, tabs, ...body)
+    },
+
+    // 帯: 件数バッジとツールチップの最小例
+    AbovePrompt: async ($, e, next) => {
+      const { Box, Text } = $.ui.resolve(e)
+      return h(Box, { key: 'band', gap: 1 },
+        h(Text, { color: 'claude' }, '◆'),
+        h(Text, { dimColor: true }, 'patterns'),
+        h(Text, { backgroundColor: 'error', color: 'inverseText', bold: true }, ' 2 '),
+        h(Text, { dimColor: true }, '件の失敗'))
+    },
+  },
+})
+</script>
+</body>
+</html>

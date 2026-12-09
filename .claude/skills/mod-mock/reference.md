@@ -28,7 +28,9 @@
 
 - 数値の寸法はセル数（横は 1 文字、縦は 1 行）。文字列は `"50%"`。間隔は数値か `xs` `sm` `md` `lg` `xl`。
 - `borderStyle`: `single` `double` `round` `bold` `classic` `arrow` `dashed` `quote`
-- `hover`: `scope`（祖先 Box の key）`borderStyle` `borderColor` `borderDimColor` `backgroundColor` `display`(flex) `top` `left` `right` `bottom`
+- `blur`: アプリ版だけぼかす（値はセル単位）。`position="absolute"` か absolute の子が必要、中身は Box / Text / 操作できない Svg だけ、1 ツリー 4 個まで。`next(e)` を含むツリーと BesidePrompt / AskUserQuestion / Ask / Backdrop / Underlay では使えない（キットは ✗ で指摘）
+- `hover` が効くのは、いちばん近い key 付きの Box（自分を含む）の上にポインタがあるとき。`scope` を付けると、その名前のグループのどれかの上にあるとき。見えない Box にはポインタが乗らないので、ツールチップの key は外側の Box に付ける
+- `hover`: `scope`（グループ名）`borderStyle` `borderColor` `borderDimColor` `backgroundColor` `display`(flex) `top` `left` `right` `bottom`
 
 **Text**: `color` `backgroundColor` `dimColor` `bold` `italic` `underline` `strikethrough` `inverse` `size`(caption|footnote|body|heading|title) `weight`(regular|medium|semibold|bold) `mono` `tabular` `dir`(ltr|rtl) `wrap`(wrap|end|middle|truncate|truncate-start|truncate-middle|truncate-end|clip) `maxLines` `hover`（`scope` `color` `backgroundColor` `dimColor` `bold` `italic` `underline` `strikethrough` `inverse`）
 
@@ -91,7 +93,7 @@ $.mock.state      // 現在の場面の状態
 $.mock.set(patch) // 状態を変えて再描画（Button の onPress などから）
 $.mock.isWorking  // 「処理中」トグル
 ModMock.rasterCells(columns, rows, (x, y) => [char, fg, bg]) // Raster.cells を作る
-ModMock.clients['./x.tsx'] = (props, { Box, Text, h }) => tree // Client の中身の模擬
+ModMock.clients['./x.tsx'] = (props, { Box, Text, h }) => tree // Client の中身の模擬（使える要素は Box / Text / Button / Link / Input / Select / Code / Markdown。Svg はない）
 ModMock.cellWidth(str) // 端末の表示幅（全角 2）
 ```
 

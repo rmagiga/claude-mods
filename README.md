@@ -53,6 +53,7 @@ node scripts/serve-mocks.mjs   # → http://localhost:4173/mocks/my-mod/
 
 - [Mod の表示をリッチにする方法](docs/rich-display.md)
 - [人気・おすすめ Mod のデザイン調査と分析](docs/popular-mods-design.md)
+- [HTML のリッチな表現は Mod でどこまでできるか](docs/html-patterns-in-mods.md)
 
 ## 配布
 

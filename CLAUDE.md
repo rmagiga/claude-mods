@@ -22,6 +22,7 @@ Modの表示（`ui.render`・Pane・帯・テーマ・アニメーションな�
 
 - `docs/rich-display.md`: 表示をリッチにする手段、サーフェス別の要素、アプリ版→ターミナル版の調整表、黙って失敗する落とし穴
 - `docs/popular-mods-design.md`: 人気Modのデザイン分析と、このリポジトリで取り入れる原則
+- `docs/html-patterns-in-mods.md`: カード・ツールチップ・タブ・モーダルなど HTML のリッチな表現が Mod でどこまでできるか
 
 ## 表示のモック
 
