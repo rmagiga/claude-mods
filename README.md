@@ -1,0 +1,47 @@
+# Claude Mods
+
+複数の Claude Mod を1つのリポジトリで管理するモノレポです。
+
+## 構成
+
+```
+claude-mods/
+├── .claude-plugin/marketplace.json   # 全Modの一覧（配布用マーケットプレイス）
+├── mods/
+│   └── <mod-name>/
+│       ├── .claude-plugin/plugin.json
+│       ├── hooks/hooks.json          # { "modules": ["./register.ts"] }
+│       ├── hooks/register.ts         # export const register: Register = (on) => {...}
+│       └── README.md
+└── scripts/
+    ├── new-mod.ps1                   # Mod雛形の作成 + marketplace登録
+    └── validate-all.ps1              # 全Modの検証
+```
+
+## 新しいModを作る
+
+```powershell
+./scripts/new-mod.ps1 -Name my-mod -Description "説明"
+```
+
+## 開発中に読み込む
+
+```powershell
+claude --plugin-dir ./mods/bash-fail-status
+```
+
+複数同時に試す場合は環境変数 `CLAUDE_CODE_PLUGIN_DIRS` に各Modフォルダを指定します。
+
+## 検証
+
+```powershell
+./scripts/validate-all.ps1
+```
+
+## 配布
+
+GitHub に push 後、利用者は次でインストールできます。
+
+```
+/plugin install <mod-name> --marketplace <owner>/claude-mods
+```

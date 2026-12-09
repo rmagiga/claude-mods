@@ -1,0 +1,7 @@
+node_modules/
+# エンジンが生成する型定義
+.claude-plugin/types/
+mods/*/.claude-plugin/types/
+*.log
+.env
+.env.*

@@ -1,0 +1,13 @@
+{
+  "name": "claude-mods",
+  "owner": {
+    "name": "rmabit"
+  },
+  "plugins": [
+    {
+      "name": "bash-fail-status",
+      "source": "./mods/bash-fail-status",
+      "description": "Bash コマンドが失敗したらステータス行に表示するサンプルMod"
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "name": "bash-fail-status",
+  "version": "0.1.0",
+  "description": "Bash コマンドが失敗したらステータス行に表示するサンプルMod"
+}
