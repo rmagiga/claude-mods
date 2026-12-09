@@ -47,7 +47,35 @@ Mod の表示を実装する前に、**本物の Mod と同じ書き方（`($, e
 
 `mocks/<mod-name>/` に `index.html`（テンプレート）と `mod-mock.js` / `mod-mock.css`（キットのコピー）ができる。既存のモックに対して実行すると、キットだけ最新にする（`-Force` で作り直し）。
 
-書き方の見本は [examples/context-meter.html](examples/context-meter.html)（帯・Pane・BesidePrompt・StatusLine・ToolUse、Svg と Unicode の分岐）。
+`mod-charts.js`（グラフ部品）も一緒にコピーされる。
+
+書き方の見本:
+- [examples/usage-dashboard.html](examples/usage-dashboard.html): アプリ版のグラフを一通り並べたダッシュボード（グラフのギャラリーを兼ねる）
+- [examples/context-meter.html](examples/context-meter.html): 帯・Pane・BesidePrompt・StatusLine・ToolUse を密度を変えて描き分ける最小例
+
+### グラフ
+
+Mod にグラフ専用の要素はない。**アプリ版は `Svg`、ターミナル版は文字（`Text`）か `Raster`** で描く。キットの `ModCharts` がその両方を作る（本物の Mod にもそのまま移せる純粋な関数）。
+
+| 見せたいもの | アプリ版（`h(Svg, { source })`） | ターミナル版（`h(Text, {}, …)`） |
+| --- | --- | --- |
+| 推移（小さく） | `ModCharts.svg.sparkline` | `ModCharts.text.spark`（▁▂▃▅▇） |
+| 推移（軸つき・複数系列） | `ModCharts.svg.line`（凡例・ホバーで値） | `ModCharts.text.braille`（点字の折れ線） |
+| 量の比較 | `svg.bars`（横）/ `svg.columns`（縦、最新だけ強調） | `text.bar` / `text.columns` |
+| 全体の内訳 | `svg.stack`（積み上げ 1 本、目印線）/ `svg.donut` | `text.bar` を色違いで連結 / `text.pie`（○◔◑◕●） |
+| 1 つの割合・メーター | `svg.ring` / `svg.gauge`（しきい値で色）/ `Progress` | `Progress` / `text.bar` |
+| 曜日 × 時間など | `svg.heatmap` | `text.heat`（·░▒▓█）か `Raster` |
+| 表 | `Markdown` の表、`Box overflowX="scroll"` に 1 行 1 `Text` | `Markdown` の表 |
+| 文字のグラフをアプリ版でも | `Box mono` の中に `text.*` の結果（セルに揃う） | — |
+
+グラフで守ること（Mod の制約と dataviz の原則）:
+- `Svg` の `width` / `height` は **CSS ピクセル**（セル数ではない）。Pane の幅は約 340px を目安にする。
+- フックには今のライト／ダークが渡されない。色は SVG の `<style>` に両方書き、`@media (prefers-color-scheme: dark)` で切り替える（`ModCharts` はそうしている。モックはツールバーの配色に合わせて解決して描く）。
+- ツールチップ（`<title>`）と `:hover` は `isInteractive` を付けた `Svg` でだけ効く。スクリプトは動かないので、押す操作は外側の `Button` で受ける。
+- `<image>`・`<foreignObject>`・埋め込みフォント・CDATA は拒否される。長さは 131,072 文字まで（目安 55,000 以下）。
+- 系列色は決まった順番（`series1`〜）で使い、アクセント（`accent`）は増えていくものだけ。状態色（good / warning / critical）は記号と言葉と一緒に。文字に系列色を着けない。
+- 2 系列以上なら凡例を付ける。軸は 1 本（2 軸のグラフは作らない）。数字はすべての点に書かない。
+- 空のデータでは描かず、「まだデータがありません」と何が出るかを書く。
 
 ### 4. アプリ版から書く
 
@@ -78,6 +106,7 @@ preview_start で name: "mocks"（.claude/launch.json）→ http://localhost:417
 - 検証パネルの **✗ と ⚠ を 0 にする**。△ は理由があれば残してよいが、ユーザーに伝える。
 - 全部の場面 × ダーク／ライト × 端末幅 80 / 120 × Pane の配置を切り替えて見る。
 - ブラウザペインが狭くて見づらいときは、ヘッドレスのブラウザでスクリーンショットを撮って確認してよい（Edge: `msedge --headless=new --window-size=1500,1400 --screenshot=<scratchpad>\shot.png <URL>`）。
+- 表示は URL でも指定できる: `?surface=desktop&mode=light&placement=widget&columns=80&scenario=<場面名>&working=1`（スクリーンショットや共有に使う）。
 
 ### 7. ユーザーに見せる
 
@@ -97,6 +126,7 @@ preview_start で name: "mocks"（.claude/launch.json）→ http://localhost:417
 | `toasts: s => [...]` / `status: s => '...'` | 状態が変わる場所で `$.ui.toast(text)` / `$.ui.status(text)` |
 | `scenarios` | `*.test.tsx` で seed する状態（テストの場面にそのまま使う） |
 | `ModMock.clients[module]` | `<Client module="./x.tsx">` の別ファイル |
+| `ModCharts.svg.*` / `ModCharts.text.*` | `mod-charts.js` を `hooks/charts.ts` にコピーし、最後の `root.ModCharts = …` を `export const charts = …` にする |
 
 移したら `scripts/validate-all.ps1` で検証し、README に「サーフェス別の対応表」を書く（検証パネル下の表がそのまま使える）。
 

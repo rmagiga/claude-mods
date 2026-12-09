@@ -8,15 +8,14 @@
 </head>
 <body>
 <div id="mod-mock"></div>
+<script src="../kit/mod-charts.js"></script>
 <script src="../kit/mod-mock.js"></script>
 <script>
 /*
  * 例: コンテキストの使用量を帯・Pane・BesidePrompt・StatusLine・ツール行に密度を変えて描くモック。
- * アプリ版は Svg のリング、ターミナル版は Unicode のブロックで代替している（サーフェス分岐の例）。
+ * アプリ版は ModCharts.svg.ring、ターミナル版は Unicode のブロックで代替している（サーフェス分岐の例）。
  */
 const level = r => (r >= 0.9 ? 'error' : r >= 0.7 ? 'warning' : 'success')
-const ring = (r, color) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36"><circle cx="18" cy="18" r="15" fill="none" stroke="#8884" stroke-width="4"/><circle cx="18" cy="18" r="15" fill="none" stroke="${color}" stroke-width="4" stroke-linecap="round" stroke-dasharray="${(r * 94.2).toFixed(1)} 94.2" transform="rotate(-90 18 18)"/></svg>`
-const RING_COLOR = { success: '#4eba65', warning: '#e0a800', error: '#e5484d' }
 const blocks = (r, width) => '█'.repeat(Math.round(r * width)) + '░'.repeat(width - Math.round(r * width))
 const pct = r => `${Math.round(r * 100)}%`
 
@@ -57,7 +56,7 @@ ModMock.mount({
       const lv = level(s.used)
       if (e.props.placement === 'widget') {
         return h(Box, { gap: 1, alignItems: 'center' },
-          h(Svg, { source: ring(s.used, RING_COLOR[lv]), alt: `context ${pct(s.used)}`, width: 4, height: 2 }),
+          h(Svg, { source: ModCharts.svg.ring(s.used, { size: 40, thickness: 5, value: false }), alt: `context ${pct(s.used)}`, width: 40, height: 40 }),
           h(Text, { size: 'heading', tabular: true }, pct(s.used)),
         )
       }
@@ -67,7 +66,7 @@ ModMock.mount({
         h(Box, { gap: 1, alignItems: 'center' },
           e.surface === 'terminal'
             ? h(Text, { color: lv, bold: true }, `● ${pct(s.used)}`)
-            : h(Svg, { source: ring(s.used, RING_COLOR[lv]), alt: `context ${pct(s.used)}`, width: 6, height: 3 }),
+            : h(Svg, { source: ModCharts.svg.ring(s.used, { size: 64 }), alt: `context ${pct(s.used)}`, width: 64, height: 64 }),
           h(Box, { flexDirection: 'column' },
             h(Text, { bold: true, size: 'heading' }, `${pct(s.used)} 使用中`),
             h(Text, { dimColor: true }, `自動圧縮まで ${pct(Math.max(0, 0.95 - s.used))}（推定）`),

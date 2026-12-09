@@ -124,8 +124,10 @@
 
   function issue(ctx, level, message) {
     const where = `${SURFACE_LABEL[ctx.surface]} › ${ctx.site}${ctx.path.length ? ' › ' + ctx.path.join(' › ') : ''}`
-    const key = level + where + message
-    if (ctx.issues.some(i => i.key === key)) return
+    // ℹ は同じサイトの同じ内容を 1 行にまとめる（件数だけ数える）
+    const key = level === 'info' ? `${level}${ctx.surface}${ctx.site}${message}` : level + where + message
+    const dup = ctx.issues.find(i => i.key === key)
+    if (dup) { if (level === 'info') { dup.count = (dup.count || 1) + 1; dup.where = `${SURFACE_LABEL[ctx.surface]} › ${ctx.site}（${dup.count} か所）` } return }
     ctx.issues.push({ key, level, where, message, site: ctx.site, surface: ctx.surface })
   }
 
@@ -351,9 +353,18 @@
         s.zIndex = 5
       } else s.position = 'relative'
       if (p.overflow === 'hidden') s.overflow = 'hidden'
-      if (p.overflowX === 'scroll') { s.overflowX = 'auto'; s.flexWrap = 'nowrap' }
+      if (p.overflowX === 'scroll') {
+        n.classList.add('mm-scrollx')
+        if (ctx.surface === 'desktop') { s.overflowX = 'auto'; s.flexWrap = 'nowrap' }
+        else { s.overflow = 'hidden'; issue(ctx, 'info', 'overflowX="scroll" はターミナルでは横にスクロールせず、各行が端で切れる') }
+      }
       if (p.display === 'none') s.display = 'none'
-      if (p.mono && ctx.surface === 'desktop') s.fontFamily = 'var(--mm-mono)'
+      if (p.mono && ctx.surface === 'desktop') {
+        // mono の Box は中身ごと等幅のセルに乗る（寸法・間隔もセル数）。文字で描くグラフ・アートに使う
+        n.classList.add('mm-monobox')
+        s.setProperty('--mm-cw', '1ch')
+        s.setProperty('--mm-row', '1.3em')
+      }
       if (p.blur) {
         if (ctx.surface === 'desktop') s.filter = `blur(${p.blur}px)`
         else issue(ctx, 'info', 'blur はターミナルではくっきり描かれる')
@@ -508,7 +519,29 @@
       const n = el('div', 'mm-md')
       if (p.dimColor) n.style.opacity = '0.55'
       let list = null
-      for (const raw of String(p.text || '').split('\n')) {
+      const lines = String(p.text || '').split('\n')
+      for (let li0 = 0; li0 < lines.length; li0++) {
+        const raw = lines[li0]
+        // 表: | a | b | の行が続き、2 行目が | --- | の区切り
+        if (/^\s*\|.*\|\s*$/.test(raw) && /^\s*\|[\s:|-]+\|\s*$/.test(lines[li0 + 1] || '')) {
+          const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim())
+          const align = cells(lines[li0 + 1]).map(c => (/^:-+:$/.test(c) ? 'center' : /-+:$/.test(c) ? 'right' : 'left'))
+          const table = el('table', 'mm-md-table')
+          const tr = el('tr')
+          cells(raw).forEach((c, i) => { const th = el('th'); th.style.textAlign = align[i] || 'left'; inlineMd(th, c); tr.appendChild(th) })
+          table.appendChild(tr)
+          li0 += 2
+          while (li0 < lines.length && /^\s*\|.*\|\s*$/.test(lines[li0])) {
+            const row = el('tr')
+            cells(lines[li0]).forEach((c, i) => { const td = el('td'); td.style.textAlign = align[i] || 'left'; inlineMd(td, c); row.appendChild(td) })
+            table.appendChild(row)
+            li0++
+          }
+          li0--
+          list = null
+          n.appendChild(table)
+          continue
+        }
         const m = raw.match(/^(#{1,3})\s+(.*)$/)
         const li = raw.match(/^\s*[-*]\s+(.*)$/) || raw.match(/^\s*\d+\.\s+(.*)$/)
         if (li) { if (!list) { list = el('ul'); n.appendChild(list) } const item = el('li'); inlineMd(item, li[1]); list.appendChild(item); continue }
@@ -568,12 +601,34 @@
       const src = String(p.source || '')
       if (src.length > 131072) issue(ctx, 'skip', `Svg.source が 131,072 文字を超えている（${src.length} 文字）`)
       if (!/^\s*<svg[\s>]/i.test(src)) issue(ctx, 'skip', 'Svg.source は <svg で始める')
-      if (/<image|@font-face|<foreignObject/i.test(src)) issue(ctx, 'warn', 'Svg の埋め込み画像・フォント・foreignObject は描かれない可能性が高い')
+      if (/<image[\s>]|@font-face|<foreignObject|<!\[CDATA\[/i.test(src)) issue(ctx, 'skip', 'Svg に <image>・<foreignObject>・埋め込みフォント・CDATA があると拒否される（純粋なベクターで描く）')
+      if (/<script|\son[a-z]+\s*=/i.test(src)) issue(ctx, 'silent', 'Svg の <script> と on〜 属性は取り除かれる（isInteractive でもスクリプトは動かない）。押す操作は外側の Button で受ける')
+      if (/\shref\s*=|xlink:href/i.test(src)) issue(ctx, 'warn', 'Svg の href（<use> やリンク）は取り除かれるか拒否される可能性が高い。形は直接書く')
+      if (src.length > 55000 && src.length <= 131072) issue(ctx, 'warn', `Svg.source が ${src.length} 文字。アプリ版は書き直すと最大 2 倍ほどに膨らむので、55,000 文字以下が安全`)
+      if (/<title>/.test(src) && !p.isInteractive) issue(ctx, 'info', 'Svg の <title> ツールチップと :hover は isInteractive を付けたときだけ効く')
+      if (/<title>/.test(src) && p.isInteractive) issue(ctx, 'info', 'isInteractive の Svg はスクリプトなしの枠で描かれる（ツールチップと :hover が効く）。押す操作は外側で受ける')
+      const dark = ctx.mode === 'dark'
+      // フックは配色を知らないので、SVG 内の @media (prefers-color-scheme: dark) を今のモードで解決して描く
+      const themed = src.replace(/\(\s*prefers-color-scheme\s*:\s*dark\s*\)/g, dark ? 'all' : 'not all').replace(/\(\s*prefers-color-scheme\s*:\s*light\s*\)/g, dark ? 'not all' : 'all')
+      const size = n => `${n}px`
+      if (p.isInteractive) {
+        const frame = el('iframe', 'mm-svg mm-svg-frame')
+        frame.setAttribute('sandbox', '')
+        frame.setAttribute('title', p.alt || '')
+        frame.srcdoc = `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:transparent;overflow:hidden}svg{display:block;width:100%;height:auto}</style>${themed}`
+        const m = src.match(/viewBox="\s*[-\d.]+\s+[-\d.]+\s+([\d.]+)\s+([\d.]+)/)
+        const vw = m ? +m[1] : 300, vh = m ? +m[2] : 150
+        const w = p.width !== undefined ? p.width : vw
+        frame.style.width = size(w)
+        frame.style.height = size(p.height !== undefined ? p.height : (w * vh) / vw)
+        return frame
+      }
       const img = el('img', 'mm-svg')
       img.alt = p.alt || ''
-      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(src)
-      if (p.width !== undefined) img.style.width = cw(p.width)
-      if (p.height !== undefined) img.style.height = rw(p.height)
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(themed)
+      if (p.width !== undefined) img.style.width = size(p.width)
+      if (p.height !== undefined) img.style.height = size(p.height)
+      img.style.maxWidth = '100%'
       return img
     },
 
@@ -657,6 +712,7 @@
           box.appendChild(l1); box.appendChild(l2)
         } else {
           box.classList.add('mm-d-tool')
+          box.appendChild(el('span', 'mm-d-tool-icon', '›_'))
           box.appendChild(el('span', 'mm-d-tool-name', tool)); box.appendChild(el('span', 'mm-d-tool-arg', arg)); box.appendChild(el('span', 'mm-d-tool-result', result))
         }
         break
@@ -744,6 +800,14 @@
       for (const n of names) this.states[n] = JSON.parse(JSON.stringify((config.scenarios || {})[n] || {}))
       const saved = (() => { try { return JSON.parse(localStorage.getItem('mod-mock:' + (config.name || '')) || '{}') } catch (_) { return {} } })()
       this.view = Object.assign({ surface: 'both', mode: 'dark', columns: 100, fullscreen: true, placement: config.pane ? 'dock' : 'closed', working: false }, saved)
+      // URL でも指定できる（共有・スクリーンショット用）: ?surface=desktop&mode=light&placement=widget&columns=80&scenario=名前&working=1
+      try {
+        const q = new URLSearchParams(location.search)
+        for (const k of ['surface', 'mode', 'placement']) if (q.has(k)) this.view[k] = q.get(k)
+        if (q.has('columns')) this.view.columns = Number(q.get('columns'))
+        for (const k of ['fullscreen', 'working']) if (q.has(k)) this.view[k] = q.get(k) === '1'
+        if (q.has('scenario') && names.includes(q.get('scenario'))) this.scenario = q.get('scenario')
+      } catch (_) {}
       if (!names.includes(this.scenario)) this.scenario = names[0]
       this.toasts = []
     }
@@ -835,40 +899,86 @@
     }
 
     // ── アプリ版 ──
+    // Claude デスクトップアプリの Code タブを模した画面。フックが描く場所以外（サイドバー・会話・入力欄）は飾り。
     async buildDesktop(issues) {
       const v = this.view
       const S = 'desktop'
+      const cfg = this.config
       const frame = el('div', 'mm-frame mm-desktop')
       frame.dataset.mode = v.mode
       this.applyDesktopPalette(frame)
+
+      // タイトルバー
       const bar = el('div', 'mm-d-titlebar')
       bar.appendChild(el('span', 'mm-d-dots', '● ● ●'))
-      bar.appendChild(el('span', 'mm-d-title', `${SURFACE_LABEL[S]} — Code`))
+      const tabs = el('div', 'mm-d-apptabs')
+      for (const [t, on] of [['Chat', false], ['Code', true]]) tabs.appendChild(el('span', on ? 'on' : '', t))
+      bar.appendChild(tabs)
+      bar.appendChild(el('span', 'mm-d-title', (cfg.session && cfg.session.title) || 'テストの失敗を直す'))
       frame.appendChild(bar)
+
+      const shell = el('div', 'mm-d-shell')
+      frame.appendChild(shell)
+
+      // サイドバー（セッション一覧）
+      const side = el('aside', 'mm-d-side')
+      const newBtn = el('div', 'mm-d-new', '＋ 新しいセッション')
+      side.appendChild(newBtn)
+      side.appendChild(el('div', 'mm-d-side-cap', '今日'))
+      const sessions = (cfg.session && cfg.session.list) || [['テストの失敗を直す', 'run', true], ['README の更新', 'done', false], ['依存関係の整理', 'wait', false]]
+      for (const [name, st, on] of sessions) {
+        const row = el('div', `mm-d-sess${on ? ' on' : ''}`)
+        row.appendChild(el('span', `mm-d-sess-dot ${st}`))
+        row.appendChild(el('span', 'mm-d-sess-name', name))
+        side.appendChild(row)
+      }
+      shell.appendChild(side)
+
       const body = el('div', 'mm-d-body')
       const main = el('div', 'mm-d-main')
+      body.appendChild(main)
+      shell.appendChild(body)
+
+      // セッションのヘッダー
+      const head = el('div', 'mm-d-head')
+      head.appendChild(el('span', 'mm-d-head-title', (cfg.session && cfg.session.title) || 'テストの失敗を直す'))
+      head.appendChild(el('span', 'mm-d-chip', '⎇ fix/tests'))
+      const diff = el('span', 'mm-d-chip mm-d-diff')
+      const add = el('span', 'add', '+12'); const del = el('span', 'del', '−3')
+      diff.appendChild(add); diff.appendChild(document.createTextNode(' ')); diff.appendChild(del)
+      head.appendChild(diff)
+      main.appendChild(head)
+
       const transcript = el('div', 'mm-d-transcript')
       main.appendChild(transcript)
-      body.appendChild(main)
-      frame.appendChild(body)
-      const paneOn = this.config.pane && v.placement !== 'closed'
-      const paneCols = v.placement === 'widget' ? 26 : 40
-      const mainCols = paneOn && v.placement === 'dock' ? 84 : 120
+
+      const paneOn = cfg.pane && v.placement !== 'closed'
+      const paneCols = v.placement === 'widget' ? 26 : 44
+      const mainCols = paneOn && v.placement === 'dock' ? 80 : 110
       const base = { surface: S, mode: v.mode }
       const run = (site, props, extra) => runSite(this, site, S, props, Object.assign({ columns: 160 }, extra))
 
-      for (const site of ['UserMessage', 'AssistantMessage', 'ToolUse']) {
-        const res = await run(site, { isExpanded: false }, {})
-        this.renderTreeInto(transcript, res, Object.assign({ site }, base), issues)
+      // 会話（UserMessage → AssistantMessage → 飾りのツール行 → ToolUse）
+      this.renderTreeInto(transcript, await run('UserMessage', { isExpanded: false }, {}), Object.assign({ site: 'UserMessage' }, base), issues)
+      this.renderTreeInto(transcript, await run('AssistantMessage', { isExpanded: false }, {}), Object.assign({ site: 'AssistantMessage' }, base), issues)
+      const group = el('div', 'mm-d-toolgroup')
+      for (const [name, arg, res] of [['Read', 'src/math.test.ts', '84 行'], ['Edit', 'src/math.ts', '+12 −3']]) {
+        const row = el('div', 'mm-default mm-d-tool mm-d-tool-static')
+        row.appendChild(el('span', 'mm-d-tool-icon', name === 'Read' ? '◱' : '✎'))
+        row.appendChild(el('span', 'mm-d-tool-name', name)); row.appendChild(el('span', 'mm-d-tool-arg', arg)); row.appendChild(el('span', 'mm-d-tool-result', res))
+        group.appendChild(row)
       }
+      this.renderTreeInto(group, await run('ToolUse', { isExpanded: false }, {}), Object.assign({ site: 'ToolUse' }, base), issues)
+      transcript.appendChild(group)
       if (v.working) this.renderTreeInto(transcript, await run('Spinner', {}, {}), Object.assign({ site: 'Spinner' }, base), issues)
 
       // ContextMenu（アシスタント行の右クリックを想定）
-      if (this.config.sites && this.config.sites.ContextMenu) {
+      if (cfg.sites && cfg.sites.ContextMenu) {
         const res = await run('ContextMenu', { row: { component: 'AssistantMessage', requestId: 'msg_1' } }, {})
         const menu = el('div', 'mm-d-menu')
-        menu.appendChild(el('div', 'mm-d-menu-cap', '右クリックメニュー'))
-        menu.appendChild(el('div', 'mm-d-menu-item', 'コピー'))
+        menu.appendChild(el('div', 'mm-d-menu-cap', '右クリックメニュー（アシスタントの行）'))
+        for (const t of ['コピー', 'ここから分岐']) menu.appendChild(el('div', 'mm-d-menu-item', t))
+        menu.appendChild(el('div', 'mm-d-menu-sep'))
         const ctxCheck = makeCtx(Object.assign({ site: 'ContextMenu' }, base)); ctxCheck.issues = issues
         const list = [].concat(res.tree).flat(Infinity).filter(Boolean)
         if (list.some(n => !(n && n.__next === NEXT) && !(n && n.$$ === ELEMENT && n.type && ['Button', 'Link'].includes(n.type.name)))) issue(ctxCheck, 'skip', 'ContextMenu が返せるのは Button / Link（の配列）だけ')
@@ -876,7 +986,7 @@
         transcript.appendChild(menu)
       }
 
-      // 帯
+      // 帯 + 入力欄
       const dock = el('div', 'mm-d-dock')
       const bandRes = await run('AbovePrompt', { isWorking: v.working, isCollapsed: false, hasSurvey: false, maxRows: 12, bodyColumns: mainCols - 5 }, { requestId: 'band' })
       if (bandRes.hooked) {
@@ -884,26 +994,35 @@
         this.renderTreeInto(band, bandRes, Object.assign({ site: 'AbovePrompt' }, base), issues)
         dock.appendChild(band)
       }
-      // 入力欄 + BesidePrompt
+      const promptRow = el('div', 'mm-d-prompt-row')
       const prompt = el('div', 'mm-d-prompt')
       prompt.appendChild(el('div', 'mm-d-input', 'Claude に返信…'))
+      const tools = el('div', 'mm-d-prompt-tools')
+      tools.appendChild(el('span', 'mm-d-icon', '＋'))
+      tools.appendChild(el('span', 'mm-d-pill', '⏵⏵ Auto'))
+      tools.appendChild(el('span', 'mm-d-spacer'))
+      tools.appendChild(el('span', 'mm-d-pill', 'Opus 5.5'))
+      tools.appendChild(el('span', 'mm-d-send', '↑'))
+      prompt.appendChild(tools)
+      promptRow.appendChild(prompt)
       const besideRes = await run('BesidePrompt', {}, { requestId: 'beside' })
       if (besideRes.hooked) {
         const beside = el('div', 'mm-d-beside')
         this.renderTreeInto(beside, besideRes, Object.assign({ site: 'BesidePrompt', siteElements: ['Box', 'Text', 'Client'], noHover: true }, base), issues)
-        prompt.appendChild(beside)
+        promptRow.appendChild(beside)
       }
-      dock.appendChild(prompt)
+      dock.appendChild(promptRow)
       main.appendChild(dock)
 
       // Pane
       if (paneOn) {
-        const res = await run('Pane', { title: this.config.pane.title || this.config.pane.id, isFocused: false, bodyColumns: paneCols, placement: v.placement }, { requestId: this.config.pane.id })
+        const res = await run('Pane', { title: cfg.pane.title || cfg.pane.id, isFocused: false, bodyColumns: paneCols, placement: v.placement }, { requestId: cfg.pane.id })
         const pane = el('div', v.placement === 'widget' ? 'mm-d-widget' : (v.placement === 'inline' ? 'mm-d-pane-inline' : 'mm-d-pane'))
-        const head = el('div', 'mm-d-pane-head')
-        head.appendChild(el('span', '', this.config.pane.title || this.config.pane.id))
-        head.appendChild(el('span', 'mm-d-pane-x', v.placement === 'widget' ? '⤢' : '×'))
-        pane.appendChild(head)
+        const ph = el('div', 'mm-d-pane-head')
+        const tab = el('span', 'mm-d-pane-tab', cfg.pane.title || cfg.pane.id)
+        ph.appendChild(tab)
+        ph.appendChild(el('span', 'mm-d-pane-x', v.placement === 'widget' ? '⤢' : '×'))
+        pane.appendChild(ph)
         const pb = el('div', 'mm-d-pane-body')
         this.renderTreeInto(pb, res, Object.assign({ site: 'Pane', placement: v.placement }, base), issues)
         pane.appendChild(pb)
@@ -915,11 +1034,11 @@
       // トースト
       if (this.toasts.length) {
         const ts = el('div', 'mm-d-toasts')
-        for (const t of this.toasts) ts.appendChild(el('div', 'mm-d-toast', t))
+        for (const t of this.toasts) { const n = el('div', 'mm-d-toast'); n.appendChild(el('span', 'mm-d-toast-name', cfg.name || 'mod')); n.appendChild(el('span', '', t)); ts.appendChild(n) }
         frame.appendChild(ts)
       }
       for (const site of ['StatusLine', 'Placed']) {
-        if (this.config.sites && this.config.sites[site]) issues.push({ level: 'info', where: `${SURFACE_LABEL[S]} › ${site}`, message: `${site} はアプリ版には描かれない。アプリ版では ${site === 'StatusLine' ? 'BesidePrompt か Pane の widget' : 'AbovePrompt か ToolUse'} で代わりを考える`, site, surface: S })
+        if (cfg.sites && cfg.sites[site]) issues.push({ level: 'info', where: `${SURFACE_LABEL[S]} › ${site}`, message: `${site} はアプリ版には描かれない。アプリ版では ${site === 'StatusLine' ? 'BesidePrompt か Pane の widget' : 'AbovePrompt か ToolUse'} で代わりを考える`, site, surface: S })
       }
       return { surface: S, node: frame }
     }

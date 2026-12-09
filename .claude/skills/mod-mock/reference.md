@@ -24,7 +24,7 @@
 
 ## props
 
-**Box**: `key` `hover` `position`(relative|absolute) `top` `left` `right` `bottom` `anchor`(above) `flexDirection`(row|column|row-reverse|column-reverse) `flexGrow` `flexShrink` `flexWrap`(nowrap|wrap|wrap-reverse) `alignItems`(flex-start|center|flex-end|stretch) `alignSelf`(flex-start|center|flex-end|auto) `justifyContent`(flex-start|center|flex-end|space-between|space-around|space-evenly) `gap` `columnGap` `rowGap` `width` `height` `minWidth` `minHeight` `margin*` `padding*`（X / Y / Top / Bottom / Left / Right） `borderStyle` `borderColor` `borderDimColor` `backgroundColor` `overflow`(visible|hidden) `overflowX`(visible|scroll) `display`(flex|none) `mono` `blur`
+**Box**（`mono`: アプリ版で中身ごと等幅のセルに乗せる。文字で描くグラフ・アートに。`overflowX="scroll"`: 1 行 1 `Text` の表・グラフを横にまとめてスクロール。ターミナルは各行を端で切る）: `key` `hover` `position`(relative|absolute) `top` `left` `right` `bottom` `anchor`(above) `flexDirection`(row|column|row-reverse|column-reverse) `flexGrow` `flexShrink` `flexWrap`(nowrap|wrap|wrap-reverse) `alignItems`(flex-start|center|flex-end|stretch) `alignSelf`(flex-start|center|flex-end|auto) `justifyContent`(flex-start|center|flex-end|space-between|space-around|space-evenly) `gap` `columnGap` `rowGap` `width` `height` `minWidth` `minHeight` `margin*` `padding*`（X / Y / Top / Bottom / Left / Right） `borderStyle` `borderColor` `borderDimColor` `backgroundColor` `overflow`(visible|hidden) `overflowX`(visible|scroll) `display`(flex|none) `mono` `blur`
 
 - 数値の寸法はセル数（横は 1 文字、縦は 1 行）。文字列は `"50%"`。間隔は数値か `xs` `sm` `md` `lg` `xl`。
 - `borderStyle`: `single` `double` `round` `bold` `classic` `arrow` `dashed` `quote`
@@ -43,7 +43,11 @@
 **Markdown**: `text` `dimColor` `onLinkPress` `pressableLinks`
 **Progress**: `label` `value` `max` `valueText` `color`
 **Client**: `key` `module` `props` `width` `height` `flexGrow`
-**Svg**: `source`（`<svg` で始まる、131,072 文字まで） `alt` `width` `height` `isInteractive`
+**Svg**: `source`（`<svg` で始まる、131,072 文字まで） `alt`（必須） `width` `height`（**CSS ピクセル**。省くと SVG 自身の幅、高さは比率どおり） `isInteractive`
+
+- 既定では画像として描かれる。`isInteractive` を付けるとスクリプトなしの枠で描かれ、`:hover`・SMIL アニメーション・`<title>` のツールチップが効く（スクリプトと on〜 属性は常に取り除かれる）。
+- `<image>`・`<foreignObject>`・埋め込みフォント・CDATA は拒否される。アプリ版は書き直すと最大 2 倍ほど長くなるので、55,000 文字以下が安全。
+- フックは配色を知らないので、色は `<style>` に両方書いて `@media (prefers-color-scheme: dark)` で切り替える（アプリは今の配色を渡す ※実機で要確認）。
 **Raster**: `key` `columns`(1〜512) `rows`(1〜256) `cells`（base64 の u32 三つ組 `[codePoint, fg, bg]`。色は `0x00RRGGBB`、端末の既定色は `0x01000000`）
 **Image**: `source` `columns` `rows` `alt`
 
@@ -90,3 +94,40 @@ ModMock.rasterCells(columns, rows, (x, y) => [char, fg, bg]) // Raster.cells を
 ModMock.clients['./x.tsx'] = (props, { Box, Text, h }) => tree // Client の中身の模擬
 ModMock.cellWidth(str) // 端末の表示幅（全角 2）
 ```
+
+URL でも表示を指定できる: `?surface=desktop|terminal|both&mode=dark|light&placement=dock|inline|widget|closed&columns=80&fullscreen=1&working=1&scenario=<場面名>`
+
+## グラフ部品（kit/mod-charts.js）
+
+DOM も `$` も使わない純粋な関数。本物の Mod では `hooks/charts.ts` にコピーして使う。
+
+色の指定: `'series1'`〜`'series8'`（系列。この順で使う）、`'good'` `'warning'` `'serious'` `'critical'`（状態）、`'accent'`（増えるもの）、`'muted'`、`'#rrggbb'`、`['#light', '#dark']`。
+
+**アプリ版**（SVG 文字列を返す → `h(Svg, { source, alt, isInteractive? })`）
+
+| 関数 | 引数 | 主なオプション |
+| --- | --- | --- |
+| `svg.sparkline(values, o)` | 数値の配列 | `width` `height` `color` `area` `min` `max` |
+| `svg.line(series, o)` | `[{ name, values, color? }]` | `width` `height` `x`（ラベル） `format` `max` `ticks` `legend` `tooltips` |
+| `svg.bars(items, o)` | `[{ label, value, color?, display? }]` | `width` `labelWidth` `max` `format` `color` |
+| `svg.columns(values, o)` | 数値の配列 | `width` `height` `x` `highlightLast` `highlight` `color` `format` |
+| `svg.stack(parts, o)` | `[{ label, value, color? }]` | `width` `thickness` `total`（残りは track） `marker`（0〜1 の目印線） `legend` `format` |
+| `svg.donut(parts, o)` | `[{ label, value, color? }]` | `size` `thickness` `value` `caption` |
+| `svg.ring(ratio, o)` | 0〜1 | `size` `thickness` `color` `thresholds` `value`（false で非表示） |
+| `svg.gauge(ratio, o)` | 0〜1 | `width` `thickness` `thresholds`（既定 [0.7, 0.9]） `caption` `value` |
+| `svg.heatmap(grid, o)` | `grid[row][col]` = 0〜1 | `cell` `gap` `rows` `cols` `color` `format` |
+
+ツールチップ（`<title>`）とホバーは `isInteractive` を付けたときだけ効く。
+
+**ターミナル版**（文字列か文字列の配列を返す → 1 行 1 `Text`）
+
+| 関数 | 結果 |
+| --- | --- |
+| `text.spark(values)` | `▁▂▃▅▇` の 1 行 |
+| `text.bar(ratio, width, { track })` | 1/8 セル刻みの横棒（残りは `░`） |
+| `text.columns(values, height)` | 縦棒の行の配列 |
+| `text.braille(values, width, height)` | 点字の折れ線の行の配列 |
+| `text.heat(grid)` | `·░▒▓█` の行の配列 |
+| `text.pie(ratio)` | `○◔◑◕●` の 1 文字 |
+
+ほかに `ModCharts.severity(ratio, [warn, crit])`（`good` / `warning` / `critical`）、`ModCharts.compact(n)`（1,284 / 12.9K）。

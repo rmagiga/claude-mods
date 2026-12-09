@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>usage-dashboard モック</title>
+<link rel="stylesheet" href="../kit/mod-mock.css">
+</head>
+<body>
+<div id="mod-mock"></div>
+<script src="../kit/mod-charts.js"></script>
+<script src="../kit/mod-mock.js"></script>
+<script>
+/*
+ * 例: 使用量ダッシュボード。アプリ版で使えるグラフを一通り並べたギャラリーを兼ねる。
+ *
+ *   アプリ版   : ModCharts.svg.*（Svg 要素）— スパークライン・折れ線・縦棒・横棒・積み上げ・ドーナツ・リング・ゲージ・ヒートマップ
+ *               + Markdown の表 + Progress
+ *   ターミナル版: ModCharts.text.*（Text 要素）— ▁▂▃ / 点字 / █░ / ·░▒▓█、Markdown の表、Progress
+ *
+ * グラフの分岐は chart() の 1 か所にまとめ、レイアウトは共通。
+ */
+const C = ModCharts
+const DAYS = ['12/3', '12/4', '12/5', '12/6', '12/7', '12/8', '12/9']
+const HOURS = Array.from({ length: 12 }, (_, i) => `${i + 9}`)
+const WEEK = ['月', '火', '水', '木', '金', '土', '日']
+const seeded = s => () => (s = (s * 16807) % 2147483647) / 2147483647
+const heat = (seed, k) => { const r = seeded(seed); return WEEK.map((_, y) => HOURS.map((_, x) => (y > 4 ? r() * 0.35 : Math.max(0, Math.sin((x + 1) / 3.6) * k + r() * 0.35 - 0.1)))) }
+
+const SCENARIOS = {
+  いつもどおり: {
+    tokens: [182, 240, 205, 310, 268, 120, 296], cache: [120, 168, 150, 228, 201, 80, 230],
+    calls: [4, 9, 14, 11, 7, 12, 16, 10, 6, 13, 18, 9],
+    context: { system: 0.06, tools: 0.11, memory: 0.04, messages: 0.31 },
+    tools: [['Bash', 124], ['Read', 98], ['Edit', 61], ['Grep', 40], ['Write', 12]],
+    models: [['Opus 5.5', 62], ['Sonnet 5.5', 30], ['Haiku 5.5', 8]],
+    limit: 0.46, heat: heat(7, 0.8),
+  },
+  上限が近い: {
+    tokens: [182, 240, 205, 310, 268, 320, 412], cache: [120, 168, 150, 228, 201, 240, 260],
+    calls: [8, 12, 19, 22, 17, 21, 25, 28, 24, 30, 33, 29],
+    context: { system: 0.06, tools: 0.14, memory: 0.05, messages: 0.67 },
+    tools: [['Bash', 212], ['Read', 160], ['Edit', 121], ['Grep', 77], ['Write', 31]],
+    models: [['Opus 5.5', 81], ['Sonnet 5.5', 15], ['Haiku 5.5', 4]],
+    limit: 0.93, heat: heat(11, 1),
+  },
+  データなし: {
+    tokens: [], cache: [], calls: [], context: { system: 0.06, tools: 0.08, memory: 0, messages: 0 },
+    tools: [], models: [], limit: 0, heat: [],
+  },
+}
+
+const sum = a => a.reduce((x, y) => x + y, 0)
+const used = s => sum(Object.values(s.context))
+const lv = r => C.severity(r, [0.7, 0.9]) // good / warning / critical
+const THEME = { good: 'success', warning: 'warning', critical: 'error' } // テーマキー（Text の色）
+const fmtK = n => `${n}K`
+
+ModMock.mount({
+  name: 'usage-dashboard',
+  title: 'usage-dashboard',
+  description: 'トークン・ツール・コンテキスト・利用上限をまとめて見るダッシュボード（アプリ版のグラフのギャラリー）',
+  scenarios: SCENARIOS,
+  pane: { id: 'usage', title: 'Usage' },
+  toasts: s => (s.limit >= 0.9 ? ['利用上限の 90% を超えました（リセットまで 1 時間 12 分）'] : []),
+  status: s => (s.tokens.length ? `${s.tokens[s.tokens.length - 1]}K tok` : ''),
+
+  sites: {
+    // ── Pane: 詳細のダッシュボード ──
+    Pane: async ($, e, next) => {
+      const { Box, Text, Svg, Markdown, Progress } = $.ui.resolve(e)
+      const s = $.mock.state
+      const desk = e.surface !== 'terminal'
+      const W = desk ? 340 : e.props.bodyColumns // アプリ版は px、ターミナル版は列
+
+      // グラフの分岐はここ 1 か所
+      const chart = (alt, svg, textRows, color) => desk
+        ? h(Svg, { source: svg(), alt, isInteractive: true })
+        : h(Box, { flexDirection: 'column' }, ...[].concat(textRows()).map((row, i) => h(Text, { key: `${alt}${i}`, color: color || 'claude' }, row)))
+      const section = (title, note, ...kids) => h(Box, { flexDirection: 'column', gap: desk ? 'sm' : 0 },
+        h(Box, { justifyContent: 'space-between' },
+          h(Text, { weight: 'semibold', bold: !desk }, title),
+          note ? h(Text, { dimColor: true, size: 'caption' }, note) : null),
+        ...kids)
+
+      // 空: 場所を取らず、何が出るかだけ言う
+      if (!s.tokens.length) {
+        return h(Box, { flexDirection: 'column', gap: 1, paddingY: 2, alignItems: 'center' },
+          h(Text, { dimColor: true }, 'まだデータがありません'),
+          h(Text, { dimColor: true, size: 'caption' }, '最初のターンが終わると、ここにトークンとツールの集計が出ます'))
+      }
+
+      if (e.props.placement === 'widget') {
+        // widget: ひと目で分かる要約だけ（ボタンなし）
+        return h(Box, { gap: 1, alignItems: 'center' },
+          h(Svg, { source: C.svg.ring(s.limit, { size: 52, thickness: 6 }), alt: `利用上限 ${Math.round(s.limit * 100)}%`, width: 52, height: 52 }),
+          h(Box, { flexDirection: 'column' },
+            h(Text, { size: 'heading', tabular: true }, `${s.tokens[s.tokens.length - 1]}K`),
+            h(Text, { dimColor: true, size: 'caption' }, '今日のトークン')))
+      }
+
+      const today = s.tokens[s.tokens.length - 1], yday = s.tokens[s.tokens.length - 2]
+      const delta = Math.round(((today - yday) / yday) * 100)
+      const totalCalls = sum(s.calls)
+      const ctxParts = [
+        { label: 'system', value: s.context.system, color: 'muted' },
+        { label: 'tools', value: s.context.tools, color: 'series1' },
+        { label: 'memory', value: s.context.memory, color: 'series3' },
+        { label: 'messages', value: s.context.messages, color: 'accent' }, // 増えていくものだけアクセント
+      ]
+      const tile = (label, value, sub, subColor, svg, textRow) => h(Box, {
+        flexDirection: 'column', flexGrow: 1, borderStyle: 'round', borderColor: desk ? undefined : 'subtle', paddingX: 1, paddingY: desk ? 'sm' : 0, gap: desk ? 'xs' : 0,
+      },
+        h(Text, { dimColor: true, size: 'caption' }, label),
+        h(Box, { gap: 1, alignItems: 'flex-end' },
+          h(Text, { size: 'title', bold: !desk }, value),
+          h(Text, { color: subColor, size: 'footnote' }, sub)),
+        desk ? h(Svg, { source: svg, alt: `${label}の推移`, width: 140, height: 26 }) : h(Text, { color: 'claude' }, textRow))
+
+      return h(Box, { flexDirection: 'column', gap: desk ? 'lg' : 1 },
+        // 1. 数字のタイル + スパークライン
+        h(Box, { gap: 1 },
+          tile('今日のトークン', `${today}K`, `${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)}%`, delta >= 0 ? 'warning' : 'success',
+            C.svg.sparkline(s.tokens, { width: 140, height: 26, color: 'accent' }), C.text.spark(s.tokens)),
+          tile('ツール呼び出し', String(totalCalls), '12 時間', 'subtle',
+            C.svg.sparkline(s.calls, { width: 140, height: 26, color: 'series1' }), C.text.spark(s.calls))),
+
+        // 2. 利用上限（ゲージ / Progress）
+        section('利用上限', 'リセットまで 1 時間 12 分',
+          desk
+            ? h(Box, { gap: 1, alignItems: 'center' },
+                h(Svg, { source: C.svg.gauge(s.limit, { width: 150, caption: '5 時間枠' }), alt: `利用上限 ${Math.round(s.limit * 100)}%`, width: 150 }),
+                h(Box, { flexDirection: 'column', flexGrow: 1, gap: 'sm' },
+                  h(Progress, { label: '週の上限', value: s.limit * 0.6, valueText: `${Math.round(s.limit * 60)}%` }),
+                  h(Progress, { label: 'Opus の週上限', value: s.limit * 0.8, valueText: `${Math.round(s.limit * 80)}%` })))
+            : h(Box, { flexDirection: 'column' },
+                h(Text, {}, h(Text, { color: THEME[lv(s.limit)], bold: true }, `● ${Math.round(s.limit * 100)}% `), h(Text, { color: THEME[lv(s.limit)] }, C.text.bar(s.limit, 24))),
+                h(Progress, { label: '週の上限', value: s.limit * 0.6, valueText: `${Math.round(s.limit * 60)}%` }))),
+
+        // 3. トークンの推移（折れ線、2 系列 + 凡例、ホバーでツールチップ）
+        section('トークンの推移', '7 日間・K',
+          chart('トークンの推移', () => C.svg.line([{ name: '入力', values: s.tokens }, { name: 'キャッシュ', values: s.cache }], { width: W, height: 150, x: DAYS, format: fmtK }),
+            () => C.text.braille(s.tokens, Math.min(28, W - 10), 3))),
+
+        // 4. 時間ごとのツール呼び出し（縦棒、最新だけアクセント）
+        section('時間ごとのツール呼び出し', null,
+          chart('時間ごとのツール呼び出し', () => C.svg.columns(s.calls, { width: W, height: 110, x: HOURS, highlightLast: true }),
+            () => C.text.columns(s.calls, 3))),
+
+        // 5. コンテキストの内訳（積み上げ 1 本 + 自動圧縮の位置）
+        section('コンテキスト', `${Math.round(used(s) * 100)}% 使用・┊ は自動圧縮`,
+          desk
+            ? h(Svg, { source: C.svg.stack(ctxParts, { width: W, total: 1, marker: 0.95 }), alt: `コンテキスト ${Math.round(used(s) * 100)}%`, isInteractive: true })
+            : h(Box, { flexDirection: 'column' },
+                h(Text, {}, ...ctxParts.map(p => h(Text, { key: p.label, color: p.label === 'messages' ? 'claude' : 'subtle' }, C.text.bar(p.value, 30, { track: false }).trimEnd())), h(Text, { dimColor: true }, '┊')),
+                h(Text, { dimColor: true }, ctxParts.map(p => `${p.label} ${Math.round(p.value * 100)}%`).join('  ')))),
+
+        // 6. ツール別（横棒）とモデル（ドーナツ）を横に並べる
+        h(Box, { gap: 2, flexWrap: 'wrap' },
+          section('ツール別', null,
+            chart('ツール別の呼び出し回数', () => C.svg.bars(s.tools.map(([label, value]) => ({ label, value })), { width: desk ? 200 : 30, labelWidth: 46 }),
+              () => s.tools.map(([k, v]) => `${k.padEnd(6)} ${C.text.bar(v / s.tools[0][1], 12)} ${v}`), 'text')),
+          section('モデル', null,
+            desk
+              ? h(Svg, { source: C.svg.donut(s.models.map(([label, value]) => ({ label, value })), { size: 108, thickness: 13, value: `${s.models[0][1]}%`, caption: 'Opus' }), alt: 'モデルの内訳', isInteractive: true })
+              : h(Box, { flexDirection: 'column' }, ...s.models.map(([k, v]) => h(Text, { key: k }, `${C.text.pie(v / 100)} ${k} ${v}%`))))),
+
+        // 7. 曜日 × 時間の活動（ヒートマップ）
+        section('いつ使っているか', '曜日 × 時',
+          chart('曜日と時間ごとの活動', () => C.svg.heatmap(s.heat, { cell: 18, gap: 3, rows: WEEK, cols: HOURS.map((h, i) => (i % 3 === 0 ? h : '')), color: 'accent' }),
+            () => s.heat.map((row, i) => `${WEEK[i]} ${C.text.heat([row])[0]}`))),
+
+        // 8. よく触ったファイル（Markdown の表。両サーフェスで描ける）
+        section('よく触ったファイル', null,
+          h(Markdown, { text: '| ファイル | 読む | 編集 |\n| --- | ---: | ---: |\n| `src/math.ts` | 18 | 7 |\n| `src/math.test.ts` | 12 | 3 |\n| `package.json` | 4 | 1 |' })),
+      )
+    },
+
+    // ── 帯: 1 行の要約（スパークライン付き）──
+    AbovePrompt: async ($, e, next) => {
+      const { Box, Text, Svg } = $.ui.resolve(e)
+      const s = $.mock.state
+      if (!s.tokens.length) return next(e)
+      const l = lv(s.limit)
+      return h(Box, { gap: 1, alignItems: 'center' },
+        h(Text, { color: THEME[l], bold: true }, '◉'),
+        h(Text, { dimColor: true }, '上限'),
+        h(Text, { color: THEME[l], tabular: true, weight: 'semibold' }, `${Math.round(s.limit * 100)}%`),
+        h(Text, { dimColor: true }, '·'),
+        h(Text, { dimColor: true }, '今日'),
+        h(Text, { tabular: true }, `${s.tokens[s.tokens.length - 1]}K`),
+        e.surface === 'terminal'
+          ? h(Text, { color: 'claude' }, C.text.spark(s.tokens))
+          : h(Svg, { source: C.svg.sparkline(s.tokens, { width: 72, height: 18, color: 'accent', area: false }), alt: 'トークンの推移', width: 72, height: 18 }))
+    },
+
+    // ── プロンプト横: Box / Text だけ ──
+    BesidePrompt: async ($, e, next) => {
+      const { Box, Text } = $.ui.resolve(e)
+      const s = $.mock.state
+      if (!s.tokens.length) return next(e)
+      return h(Box, {}, h(Text, { color: THEME[lv(s.limit)], tabular: true }, `${C.text.pie(s.limit)} ${Math.round(s.limit * 100)}%`))
+    },
+  },
+})
+</script>
+</body>
+</html>

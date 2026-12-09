@@ -8,6 +8,7 @@
 </head>
 <body>
 <div id="mod-mock"></div>
+<script src="mod-charts.js"></script>
 <script src="mod-mock.js"></script>
 <script>
 /*
@@ -18,6 +19,7 @@
  * - 状態は $.mock.state（本物では atom + read($, atom) に置き換える）。
  * - ボタンなどの操作は $.mock.set({...}) で状態を変える（本物では update($, atom, fn)）。
  * - 範囲外のもの（そのサーフェスにない要素・存在しない prop）は下の「検証」に出る。
+ * - グラフは ModCharts.svg.*（アプリ版の <Svg>）と ModCharts.text.*（ターミナル版の <Text>）を使う。
  */
 ModMock.mount({
   name: '__MOD_NAME__',
