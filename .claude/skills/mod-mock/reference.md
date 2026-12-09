@@ -119,6 +119,23 @@ URL でも表示を指定できる: `?surface=desktop|terminal|both&mode=dark|li
 - `color` がなく生の `backgroundColor` があると、文字は読みやすいほうの黒か白になる
 - 値は 1,500 個・65,536 文字まで
 
+## 部品（kit/mod-components.js）
+
+DOM も `$` も使わない純粋な関数。`const c = ModComponents.create({ h, ui: $.ui.resolve(e), surface: e.surface, charts: ModCharts })` で作る。本物の Mod では `hooks/components.ts` にコピーして使う。見本は `examples/components.html`。
+
+| 部品 | 引数 | アプリ版 | ターミナル版 |
+| --- | --- | --- | --- |
+| `c.badge` | `{ text, tone?, key? }` | 丸い枠（`borderStyle="round"`） | 背景色の文字（枠は 3 行になるため） |
+| `c.card` | `{ key, title?, badge?, text?, tone?, actions?, shadow?, children? }` | 枠 + `shadow` で blur の影 | 枠だけ（影なし） |
+| `c.meter` | `{ key, label, ratio, valueText?, thresholds?, variant?, width? }` | `bar`: Progress / `ring`: Svg の輪 | `bar`: Progress / `ring`: 文字の棒 |
+| `c.tooltip` | `{ key, trigger, lines, dx? }` | ポインタを乗せると出る（key は外側の Box） | hover が届かないので 1 行目を横に出す |
+| `c.tabs` | `{ prefix?, items: [{ id, label }], value, onSelect }` | 選ばれたものだけ primary、1〜9 のホットキー | 同じ |
+
+- `tone` はテーマキー（`success` `error` `warning` `claude` `suggestion` `subtle`）。
+- `meter` はしきい値（既定 0.7 / 0.9）で `success` / `warning` / `error` に変わり、色だけでなく記号（● △ ✗）も付く。`variant: 'ring'` は `charts` が必要。
+- `card` の `actions` は `[{ key, label, primary?, onPress }]`。widget には置かない（クリックが届かないことがある）。
+- 面の色（`SOFT`）とツールチップの面（`TIP_BG` / `TIP_FG`）は生の色なので、検証パネルに ℹ が出る。ライト／ダーク両方で読めることを確認する。
+
 ## グラフ部品（kit/mod-charts.js）
 
 DOM も `$` も使わない純粋な関数。本物の Mod では `hooks/charts.ts` にコピーして使う。

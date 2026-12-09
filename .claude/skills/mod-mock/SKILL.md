@@ -47,9 +47,26 @@ Mod の表示を実装する前に、**本物の Mod と同じ書き方（`($, e
 
 `mocks/<mod-name>/` に `index.html`（テンプレート）と `mod-mock.js` / `mod-mock.css`（キットのコピー）ができる。既存のモックに対して実行すると、キットだけ最新にする（`-Force` で作り直し）。
 
-`mod-charts.js`（グラフ部品）も一緒にコピーされる。
+`mod-charts.js`（グラフ部品）と `mod-components.js`（表示部品）も一緒にコピーされる。
+
+### 部品（コンポーネント）
+
+カード・バッジ・メーター・ツールチップ・タブは、毎回書かずに `ModComponents` の部品を使う。アプリ版とターミナル版の描き分けと、黙って失敗する落とし穴（ツールチップの key、バッジの枠、色のキー）の対策が部品の中に入っている。
+
+```js
+const ui = $.ui.resolve(e)
+const c = ModComponents.create({ h, ui, surface: e.surface, charts: ModCharts })
+c.card({ key: 'fix', title: 'テストを直す', badge: { text: '実行中', tone: 'claude' }, actions: [...] })
+c.meter({ key: 'ctx', label: 'コンテキスト', ratio: 0.45 })
+```
+
+- 一覧と使い方は [examples/components.html](examples/components.html)（部品カタログ。場面で部品を切り替える）と [reference.md](reference.md) の「部品」。
+- 部品は DOM も `$` も使わない純粋な関数。本物の Mod には `hooks/components.ts` にコピーして移す（グラフと同じ。Mod どうしは import できないので、直したら使っている Mod にコピーし直す）。
+- 部品を足すのは、2 つ以上のモックで同じ形を書いたとき。足したら `examples/components.html` に見本を足し、検証パネルの ✗ と ⚠ が 0 であることを確認する。
+- 部品で足りない形は、部品の props を増やさず、別の部品にするか、モックの中に直接書く。
 
 書き方の見本:
+- [examples/components.html](examples/components.html): 部品カタログ（Card / Badge / Meter / Tooltip / Tabs を呼び出しコードと実物で並べる）
 - [examples/usage-dashboard.html](examples/usage-dashboard.html): アプリ版のグラフを一通り並べたダッシュボード（グラフのギャラリーを兼ねる）
 - [examples/html-patterns.html](examples/html-patterns.html): カード・バッジ・ツールチップ・タブ・アコーディオン・ドロップダウン・表・ツリー・カンバンなど HTML でよくある表現を Mod の要素で組む見本（場面で 4 タブを切り替え）
 - [examples/theme-style.html](examples/theme-style.html): テーマの style で会話の行を変える見本（付箋・紙とテープ・グラデーション・色名だけ・失敗例・読めない色）
@@ -129,6 +146,7 @@ preview_start で name: "mocks"（.claude/launch.json）→ http://localhost:417
 | `scenarios` | `*.test.tsx` で seed する状態（テストの場面にそのまま使う） |
 | `ModMock.clients[module]` | `<Client module="./x.tsx">` の別ファイル |
 | `ModCharts.svg.*` / `ModCharts.text.*` | `mod-charts.js` を `hooks/charts.ts` にコピーし、最後の `root.ModCharts = …` を `export const charts = …` にする |
+| `ModComponents.create({ h, ui, surface, charts })` | `mod-components.js` を `hooks/components.ts` にコピーし、最後の `root.ModComponents = …` を `export const components = …` にする。`h` は JSX の元の関数、`ui` は `$.ui.resolve(e)`、`surface` は `e.surface` |
 | `theme: { style, ... }` | `session.start` で `await $.theme.set({ style, ... })`。style を受け付けないビルドに備えて catch し、style なしで設定し直す |
 
 移したら `scripts/validate-all.ps1` で検証し、README に「サーフェス別の対応表」を書く（検証パネル下の表がそのまま使える）。

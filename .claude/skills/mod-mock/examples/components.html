@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>components モック</title>
+<link rel="stylesheet" href="../kit/mod-mock.css">
+</head>
+<body>
+<div id="mod-mock"></div>
+<script src="../kit/mod-charts.js"></script>
+<script src="../kit/mod-components.js"></script>
+<script src="../kit/mod-mock.js"></script>
+<script>
+/*
+ * 部品カタログ: kit/mod-components.js の部品を、使い方のコードと一緒に並べる。
+ * 場面 = 部品の種類。ツールバーでダーク／ライト・アプリ版／ターミナル版を切り替えて見比べる。
+ * 部品は ModComponents.create({ h, ui, surface, charts }) で作る（本物の Mod でも同じ呼び方）。
+ */
+const INITIAL = { part: 'card', tab: 'a', ratio: 0.45 }
+
+ModMock.mount({
+  name: 'components',
+  title: 'components',
+  description: 'Card / Badge / Meter / Tooltip / Tabs の部品カタログ（アプリ版・ターミナル版の描き分け込み）',
+  scenarios: {
+    カード: INITIAL,
+    バッジ: { ...INITIAL, part: 'badge' },
+    メーター: { ...INITIAL, part: 'meter' },
+    ツールチップ: { ...INITIAL, part: 'tooltip' },
+    タブ: { ...INITIAL, part: 'tabs' },
+  },
+  pane: { id: 'components', title: 'Components' },
+
+  sites: {
+    Pane: async ($, e, next) => {
+      const ui = $.ui.resolve(e)
+      const { Box, Text, Button, Code } = ui
+      const s = $.mock.state
+      const desk = e.surface !== 'terminal'
+      const c = ModComponents.create({ h, ui, surface: e.surface, charts: ModCharts })
+
+      const PARTS = [['card', 'Card'], ['badge', 'Badge'], ['meter', 'Meter'], ['tooltip', 'Tooltip'], ['tabs', 'Tabs']]
+
+      // widget: 操作を置かず、今見ている部品の名前だけ
+      if (e.props.placement === 'widget') {
+        return h(Box, { gap: 1 }, h(Text, { dimColor: true }, '部品'), h(Text, { bold: true }, PARTS.find(p => p[0] === s.part)[1]))
+      }
+
+      // 1 つの見本 = 見出し + 呼び出しコード + 実物（本物のコードは中身そのまま）
+      const sample = (title, note, code, ...live) => h(Box, { key: `sample-${title}`, flexDirection: 'column', gap: desk ? 'sm' : 0 },
+        h(Box, { justifyContent: 'space-between' }, h(Text, { weight: desk ? 'semibold' : undefined, bold: !desk }, title), note ? h(Text, { dimColor: true, size: desk ? 'caption' : undefined }, note) : null),
+        h(Code, { source: code, language: 'javascript' }),
+        ...live)
+
+      const nav = c.tabs({ prefix: 'part', items: PARTS.map(([id, label]) => ({ id, label })), value: s.part, onSelect: id => $.mock.set({ part: id }) })
+
+      let body
+      if (s.part === 'card') {
+        body = [
+          sample('card', '枠だけ。title / badge / text / actions',
+            "c.card({ key: 'fix', title: 'テストを直す', badge: { text: '実行中', tone: 'claude' },\n  text: '2 件が失敗しています', actions: [{ key: 'go', label: '開く', primary: true, onPress }] })",
+            c.card({ key: 'card-1', title: 'テストを直す', badge: { text: '実行中', tone: 'claude' }, text: 'src/math.test.ts の 2 件が失敗しています',
+              actions: [{ key: 'skip', label: 'あとで', onPress: () => {} }, { key: 'go', label: '開く', primary: true, onPress: () => {} }] })),
+          sample('card + tone', '注意のときは枠の色を変える',
+            "c.card({ key: 'warn', tone: 'warning', title: '注意', text: '自動圧縮まで残り 8%' })",
+            c.card({ key: 'card-2', tone: 'warning', title: '△ 注意', text: '自動圧縮まで残り 8% です。' })),
+          sample('card + shadow', desk ? 'blur の Box を下に重ねる（アプリ版）' : 'ターミナルでは影なし',
+            "c.card({ key: 'tile', shadow: true, text: '今日のトークン', children: [...] })",
+            c.card({ key: 'card-3', shadow: true, children: [h(Text, { key: 'k', dimColor: true, size: desk ? 'caption' : undefined }, '今日のトークン'), h(Text, { key: 'v', size: desk ? 'title' : undefined, bold: !desk, tabular: true }, '296K')] })),
+        ]
+      } else if (s.part === 'badge') {
+        body = [
+          sample('badge', desk ? '丸い枠' : '背景色の文字（枠は 3 行になるため）',
+            "c.badge({ text: '成功', tone: 'success' })",
+            h(Box, { gap: 1, flexWrap: 'wrap' },
+              c.badge({ text: '成功', tone: 'success' }), c.badge({ text: '失敗', tone: 'error' }),
+              c.badge({ text: '待ち', tone: 'warning' }), c.badge({ text: 'Opus 5.5', tone: 'suggestion' }), c.badge({ text: '停止' }))),
+        ]
+      } else if (s.part === 'meter') {
+        const set = r => $.mock.set({ ratio: r })
+        body = [
+          h(Box, { key: 'ratio-ctl', gap: 1, alignItems: 'center' },
+            h(Text, { dimColor: true }, '割合'),
+            ...[0.2, 0.45, 0.78, 0.95].map(r => h(Button, { key: `r-${r}`, variant: s.ratio === r ? 'primary' : undefined, onPress: () => set(r) }, `${Math.round(r * 100)}%`))),
+          sample('meter (bar)', '既定。しきい値 70% / 90% で色と記号が変わる',
+            "c.meter({ key: 'ctx', label: 'コンテキスト', ratio: 0.45 })",
+            c.meter({ key: 'm1', label: 'コンテキスト', ratio: s.ratio })),
+          sample('meter (ring)', desk ? 'Svg の輪 + 言葉' : 'ターミナルは文字の棒',
+            "c.meter({ key: 'tok', label: 'トークン', ratio: 0.45, variant: 'ring', valueText: '296K' })",
+            c.meter({ key: 'm2', label: 'トークン', ratio: s.ratio, variant: 'ring', valueText: `${Math.round(s.ratio * 296)}K` })),
+        ]
+      } else if (s.part === 'tooltip') {
+        body = [
+          sample('tooltip', desk ? '◉ にポインタを乗せる' : 'ターミナルは 1 行目を横に出す',
+            "c.tooltip({ key: 'ctx-tip', trigger: '◉ コンテキスト 52%',\n  lines: ['自動圧縮まで 43%', 'messages が 31% を占めています'] })",
+            c.tooltip({ key: 'tip-1', trigger: '◉ コンテキスト 52%', lines: ['自動圧縮まで 43%', 'messages が 31% を占めています'] })),
+        ]
+      } else {
+        const items = [{ id: 'a', label: '概要' }, { id: 'b', label: '履歴' }, { id: 'c', label: '設定' }]
+        body = [
+          sample('tabs', '選ばれたものだけ primary。1〜3 キーでも切り替わる',
+            "c.tabs({ items: [{ id: 'a', label: '概要' }, …], value, onSelect: id => update($, tabAtom, () => id) })",
+            c.tabs({ prefix: 'demo', items, value: s.tab, onSelect: id => $.mock.set({ tab: id }) }),
+            h(Text, { dimColor: true }, `選択中: ${items.find(i => i.id === s.tab).label}`)),
+        ]
+      }
+
+      return h(Box, { flexDirection: 'column', gap: desk ? 'md' : 1 }, nav, ...body)
+    },
+  },
+})
+</script>
+</body>
+</html>
