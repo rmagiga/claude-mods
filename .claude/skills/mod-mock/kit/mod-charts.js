@@ -4,8 +4,7 @@
  *   ModCharts.svg.*  : アプリ版（desktop）の <Svg source={...}> に渡す SVG 文字列を作る
  *   ModCharts.text.* : ターミナル版（と desktop の mono Box）で <Text> に入れる文字のグラフを作る
  *
- * 本物の Mod に移すときは、このファイルを mods/<mod>/hooks/charts.ts にコピーし、
- * 最後の `ModCharts` を `export const charts = ...` に書き換える（$ も DOM も使っていない）。
+ * 本物の Mod に移すときは `node scripts/port-kit.mjs <mod> charts` で mods/<mod>/hooks/charts.ts を作る。
  *
  * 色について
  * - フックには今のライト／ダークが渡されない。そこで SVG の <style> に両方の色を書き、

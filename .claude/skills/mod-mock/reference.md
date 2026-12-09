@@ -121,7 +121,7 @@ URL でも表示を指定できる: `?surface=desktop|terminal|both&mode=dark|li
 
 ## 部品（kit/mod-components.js）
 
-DOM も `$` も使わない純粋な関数。`const c = ModComponents.create({ h, ui: $.ui.resolve(e), surface: e.surface, charts: ModCharts })` で作る。本物の Mod では `hooks/components.ts` にコピーして使う。見本は `examples/components.html`。
+DOM も `$` も使わない純粋な関数。`const c = ModComponents.create({ h, ui: $.ui.resolve(e), surface: e.surface, charts: ModCharts })` で作る。本物の Mod へは `node scripts/port-kit.mjs <mod> components` で `hooks/components.ts` を作って移す（SKILL.md の「実装へ移す」）。見本は `examples/components.html`。
 
 | 部品 | 引数 | アプリ版 | ターミナル版 |
 | --- | --- | --- | --- |

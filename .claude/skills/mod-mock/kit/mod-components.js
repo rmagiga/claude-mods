@@ -5,8 +5,7 @@
  *   const c = ModComponents.create({ h, ui: $.ui.resolve(e), surface: e.surface, charts: ModCharts })
  *   return h(Box, {}, c.tabs({...}), c.card({...}), c.meter({...}))
  *
- * 本物の Mod に移すときは、このファイルを mods/<mod>/hooks/components.ts にコピーし、
- * 最後の `root.ModComponents = …` を `export const components = …` に書き換える。
+ * 本物の Mod に移すときは `node scripts/port-kit.mjs <mod> components` で mods/<mod>/hooks/components.ts を作る。
  * charts を使う部品（meter の ring）は mod-charts.js を hooks/charts.ts に置いて渡す。
  * Mod どうしは import できないので、直したときは使っている Mod にコピーし直す。
  *

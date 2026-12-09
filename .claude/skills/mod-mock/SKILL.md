@@ -61,7 +61,7 @@ c.meter({ key: 'ctx', label: 'コンテキスト', ratio: 0.45 })
 ```
 
 - 一覧と使い方は [examples/components.html](examples/components.html)（部品カタログ。場面で部品を切り替える）と [reference.md](reference.md) の「部品」。
-- 部品は DOM も `$` も使わない純粋な関数。本物の Mod には `hooks/components.ts` にコピーして移す（グラフと同じ。Mod どうしは import できないので、直したら使っている Mod にコピーし直す）。
+- 部品は DOM も `$` も使わない純粋な関数。本物の Mod には `node scripts/port-kit.mjs <mod> components` で `hooks/components.ts` を作って移す（グラフと同じ。Mod どうしは import できないので、直したら使っている Mod で作り直す）。
 - 部品を足すのは、2 つ以上のモックで同じ形を書いたとき。足したら `examples/components.html` に見本を足し、検証パネルの ✗ と ⚠ が 0 であることを確認する。
 - 部品で足りない形は、部品の props を増やさず、別の部品にするか、モックの中に直接書く。
 
@@ -145,8 +145,10 @@ preview_start で name: "mocks"（.claude/launch.json）→ http://localhost:417
 | `toasts: s => [...]` / `status: s => '...'` | 状態が変わる場所で `$.ui.toast(text)` / `$.ui.status(text)` |
 | `scenarios` | `*.test.tsx` で seed する状態（テストの場面にそのまま使う） |
 | `ModMock.clients[module]` | `<Client module="./x.tsx">` の別ファイル |
-| `ModCharts.svg.*` / `ModCharts.text.*` | `mod-charts.js` を `hooks/charts.ts` にコピーし、最後の `root.ModCharts = …` を `export const charts = …` にする |
-| `ModComponents.create({ h, ui, surface, charts })` | `mod-components.js` を `hooks/components.ts` にコピーし、最後の `root.ModComponents = …` を `export const components = …` にする。`h` は JSX の元の関数、`ui` は `$.ui.resolve(e)`、`surface` は `e.surface` |
+| `ModCharts.svg.*` / `ModCharts.text.*` | `node scripts/port-kit.mjs <mod> charts` で `hooks/charts.ts` を作り、`import { charts } from './charts'` |
+| `ModComponents.create({ h, ui, surface, charts })` | `node scripts/port-kit.mjs <mod> components` で `hooks/components.ts` を作り、`import { components } from './components'`。`h` は JSX が使うグローバルの `h`、`ui` は `$.ui.resolve(e)`、`surface` は `e.surface` |
+
+`scripts/port-kit.mjs` は、キットの IIFE の包みを外し、`root.ModX = …` を `export const x: any = …` にして、先頭に `// @ts-nocheck` を付ける。**ファイルをそのままコピーして最後の行だけ書き換える方法は使えない**（`export` が関数の中に残り、`Unexpected export` で読み込めない）。生成した `.ts` は直接直さず、キットを直して作り直す。型は `any` なので、補完や型チェックは効かない。
 | `theme: { style, ... }` | `session.start` で `await $.theme.set({ style, ... })`。style を受け付けないビルドに備えて catch し、style なしで設定し直す |
 
 移したら `scripts/validate-all.ps1` で検証し、README に「サーフェス別の対応表」を書く（検証パネル下の表がそのまま使える）。
