@@ -133,6 +133,8 @@ preview_start で name: "mocks"（.claude/launch.json）→ http://localhost:417
 
 ### 8. 実装へ移す
 
+移すときは **`mock-to-mod` スキル**（`node scripts/mock-to-mod.mjs <mock-name>`）を使う。下の対応表どおりに書き換えた Mod の雛形・全場面のテストを作り、本物の制約（フックは関数リテラル、`$` を関数に渡せない、など）に合わせる。
+
 モックのフックはほぼそのまま `mods/<mod>/hooks/register.tsx` に移せる。
 
 | モック | 本物の Mod |

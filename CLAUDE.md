@@ -27,3 +27,5 @@ Modの表示（`ui.render`・Pane・帯・テーマ・アニメーションな�
 ## 表示のモック
 
 新しい表示を実装する前に、`mod-mock` スキル（`.claude/skills/mod-mock/`）で `mocks/<mod-name>/index.html` にモックを作って見た目を確認する。モックは Mod で描ける範囲だけで書き、検証パネルの ✗ と ⚠ を 0 にしてから実装に移す。
+
+実装に移すときは `mock-to-mod` スキル（`.claude/skills/mock-to-mod/`、`scripts/mock-to-mod.mjs`）でモックから `mods/<mod-name>/` を作る。モックを直したら `--view` で表示だけ反映する。
