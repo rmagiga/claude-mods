@@ -209,8 +209,8 @@ export const register: Register = on => {
         h(Text, { key: 'm5', color: lv, bold: true }, markOf(lv)),
         h(Text, { key: 'l5', dimColor: true }, '5h'),
         desk
-          ? h(Svg, { key: 'b5', source: ModCharts.svg.stack([{ label: '使用', value: s.five.pct, color: chartColor(lv) }], { width: 64, thickness: 6, total: 100, marker: elapsed, legend: false }), alt: `5時間枠 ${s.five.pct}%`, width: 64, height: 14 })
-          : h(Text, { key: 'b5', color: lv }, ModCharts.text.bar(s.five.pct / 100, 6)),
+          ? h(Svg, { key: 'b5', source: ModCharts.svg.pie(s.five.pct / 100, { size: 16, color: chartColor(lv), marker: elapsed }), alt: `5時間枠 ${s.five.pct}%`, width: 16, height: 16 })
+          : h(Text, { key: 'b5', color: lv }, ModCharts.text.pie(s.five.pct / 100)),
         h(Text, { key: 'p5', color: lv, bold: true, tabular: true }, `${s.five.pct}%`),
         h(Text, { key: 'r5', dimColor: true, tabular: true }, `残り${fmtDur(s.five.resetsIn)}`),
       )

@@ -270,6 +270,22 @@
       return svgOpen(size, size, o.label || pct(v)) + st.css() + body + '</svg>'
     },
 
+    /** 円グラフ（1 つの割合を塗りつぶしの扇形で）。marker は 0〜1 の目印の半径線。 */
+    pie(ratio, o = {}) {
+      const size = o.size || 16
+      const st = styles()
+      const color = o.color || severity(ratio, o.thresholds)
+      const c = size / 2, r = c - 1
+      const v = Math.max(0, Math.min(1, ratio))
+      const A = p => -Math.PI / 2 + p * Math.PI * 2
+      const P = a => `${r1(c + r * Math.cos(a))} ${r1(c + r * Math.sin(a))}`
+      let body = `<circle cx="${c}" cy="${c}" r="${r}" class="${st.fill('track')}"/>`
+      if (v >= 0.999) body += `<circle cx="${c}" cy="${c}" r="${r}" class="${st.fill(color)}"/>`
+      else if (v > 0) body += `<path d="M${c} ${c}L${P(A(0))}A${r} ${r} 0 ${v > 0.5 ? 1 : 0} 1 ${P(A(v))}Z" class="${st.fill(color)}"/>`
+      if (o.marker !== undefined) body += `<path d="M${c} ${c}L${P(A(Math.max(0, Math.min(1, o.marker))))}" class="${st.stroke('text')}" stroke-width="1.5" stroke-linecap="round"/>`
+      return svgOpen(size, size, o.label || pct(v)) + st.css() + body + '</svg>'
+    },
+
     /** 半円のゲージ。しきい値の帯を薄く、値の弧を状態色で。 */
     gauge(ratio, o = {}) {
       const w = o.width || 160, t = o.thickness || 12

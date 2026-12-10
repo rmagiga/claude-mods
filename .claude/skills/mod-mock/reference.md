@@ -153,6 +153,7 @@ DOM も `$` も使わない純粋な関数。本物の Mod では `hooks/charts.
 | `svg.stack(parts, o)` | `[{ label, value, color? }]` | `width` `thickness` `total`（残りは track） `marker`（0〜1 の目印線） `legend` `format` |
 | `svg.donut(parts, o)` | `[{ label, value, color? }]` | `size` `thickness` `value` `caption` |
 | `svg.ring(ratio, o)` | 0〜1 | `size` `thickness` `color` `thresholds` `value`（false で非表示） |
+| `svg.pie(ratio, o)` | 0〜1 | `size`（既定 16、帯にも収まる） `color` `thresholds` `marker`（0〜1 の目印の半径線） |
 | `svg.gauge(ratio, o)` | 0〜1 | `width` `thickness` `thresholds`（既定 [0.7, 0.9]） `caption` `value` |
 | `svg.heatmap(grid, o)` | `grid[row][col]` = 0〜1 | `cell` `gap` `rows` `cols` `color` `format` |
 
