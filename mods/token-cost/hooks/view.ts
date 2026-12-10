@@ -56,6 +56,26 @@ export function paceBarSvg(pct, projected, lv, width = 140) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${h}" width="${width}" height="${h}">${toneCss()}${body}</svg>`
 }
 
+/**
+ * 帯のコンテキストの円（塗りが使用量、線が自動コンパクトの位置）。
+ * 見出しの文字は置かない。マウスを乗せると <title> の説明が出る（Svg に isInteractive が要る）。
+ */
+export function ctxPieSvg(tokens, window, compactAt, near) {
+  const w = 16, h = 16, c = 8, r = 7
+  const A = p => -Math.PI / 2 + Math.max(0, Math.min(1, p)) * Math.PI * 2
+  const P = a => `${(c + r * Math.cos(a)).toFixed(1)} ${(8 + r * Math.sin(a)).toFixed(1)}`
+  const v = Math.min(1, tokens / window), tone = near ? 'warning' : 's1'
+  const k = n => `${Math.round(n / 1000)}k`
+  const tip = `コンテキスト（この会話で Claude が覚えている量）\n${k(tokens)} / 上限 ${k(window)} トークン\n自動コンパクトまで あと ${k(compactAt - tokens)}`
+  let b = `<title>${tip}</title><rect width="${w}" height="${h}" fill="transparent"/>`
+  // 円
+  b += `<circle cx="${c}" cy="8" r="${r}" class="f-track"/>`
+  if (v >= 0.999) b += `<circle cx="${c}" cy="8" r="${r}" class="f-${tone}"/>`
+  else if (v > 0) b += `<path d="M${c} 8L${P(A(0))}A${r} ${r} 0 ${v > 0.5 ? 1 : 0} 1 ${P(A(v))}Z" class="f-${tone}"/>`
+  b += `<path d="M${c} 8L${P(A(compactAt / window))}" class="s-text" stroke-width="1.5" stroke-linecap="round"/>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${toneCss()}${b}</svg>`
+}
+
 /** ターミナル版のペース棒: █ 今の使用量、▒ リセットまでの予測、░ 残り。 */
 export function paceBarText(pct, projected, width = 12) {
   const used = Math.round((pct / 100) * width), proj = Math.max(used, Math.round((Math.min(projected, 100) / 100) * width))

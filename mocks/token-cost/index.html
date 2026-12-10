@@ -78,6 +78,26 @@ function paceBarSvg(pct, projected, lv, width = 140) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${h}" width="${width}" height="${h}">${toneCss()}${body}</svg>`
 }
 
+/**
+ * 帯のコンテキストの円（塗りが使用量、線が自動コンパクトの位置）。
+ * 見出しの文字は置かない。マウスを乗せると <title> の説明が出る（Svg に isInteractive が要る）。
+ */
+function ctxPieSvg(tokens, window, compactAt, near) {
+  const w = 16, h = 16, c = 8, r = 7
+  const A = p => -Math.PI / 2 + Math.max(0, Math.min(1, p)) * Math.PI * 2
+  const P = a => `${(c + r * Math.cos(a)).toFixed(1)} ${(8 + r * Math.sin(a)).toFixed(1)}`
+  const v = Math.min(1, tokens / window), tone = near ? 'warning' : 's1'
+  const k = n => `${Math.round(n / 1000)}k`
+  const tip = `コンテキスト（この会話で Claude が覚えている量）\n${k(tokens)} / 上限 ${k(window)} トークン\n自動コンパクトまで あと ${k(compactAt - tokens)}`
+  let b = `<title>${tip}</title><rect width="${w}" height="${h}" fill="transparent"/>`
+  // 円
+  b += `<circle cx="${c}" cy="8" r="${r}" class="f-track"/>`
+  if (v >= 0.999) b += `<circle cx="${c}" cy="8" r="${r}" class="f-${tone}"/>`
+  else if (v > 0) b += `<path d="M${c} 8L${P(A(0))}A${r} ${r} 0 ${v > 0.5 ? 1 : 0} 1 ${P(A(v))}Z" class="f-${tone}"/>`
+  b += `<path d="M${c} 8L${P(A(compactAt / window))}" class="s-text" stroke-width="1.5" stroke-linecap="round"/>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${toneCss()}${b}</svg>`
+}
+
 /** ターミナル版のペース棒: █ 今の使用量、▒ リセットまでの予測、░ 残り。 */
 function paceBarText(pct, projected, width = 12) {
   const used = Math.round((pct / 100) * width), proj = Math.max(used, Math.round((Math.min(projected, 100) / 100) * width))
@@ -204,38 +224,44 @@ ModMock.mount({
       const desk = e.surface !== 'terminal'
       const sep = key => h(Text, { key, dimColor: true }, '│')
 
-      // 上段
-      const top = []
+      // 上段: 項目ごとにまとめ、間に区切り線を入れる（並びは コンテキスト → 5h → 7d → キャッシュ）
+      const groups = []
+      // コンテキスト: 「使用量 / 上限」を円とトークン数で見せる（% だけだと何の割合か分からない）。
+      // 円は 5h と同じ形。目印の線が自動コンパクトの位置。自動コンパクトまで 20k を切ったら黄色
+      if (s.context && s.context.tokens != null) {
+        const x = s.context
+        const near = x.compactAt - x.tokens < 20000
+        groups.push([
+          // アプリ版は見出しの文字なしで円だけ（マウスを乗せると説明）
+          ...(desk
+            ? [h(Svg, { key: 'bx', source: ctxPieSvg(x.tokens, x.window, x.compactAt, near), alt: `コンテキスト ${tok(x.tokens)} / 上限 ${tok(x.window)} トークン。自動コンパクトまで あと ${tok(x.compactAt - x.tokens)}`, width: 16, height: 16, isInteractive: true })]
+            : [h(Text, { key: 'lx', dimColor: true }, 'ctx'), h(Text, { key: 'bx', color: near ? 'warning' : undefined }, ModCharts.text.pie(x.tokens / x.window))]),
+          h(Text, { key: 'ca', color: near ? 'warning' : undefined, bold: near, tabular: true }, `${Math.round(x.tokens / 1000)}/${Math.round(x.window / 1000)}k`), // 帯は 1 行に収めたいので小数なし
+        ])
+      }
       if (s.five) {
         const lv = level(s.five.pct, FIVE_TH)
         const elapsed = 1 - s.five.resetsIn / 300 // 5時間枠のうち経過した割合（目印の線 = 均等に使った場合の位置）
-        top.push(
-          h(Text, { key: 'm5', color: lv, bold: true }, markOf(lv)),
+        groups.push([
           h(Text, { key: 'l5', dimColor: true }, '5h'),
           desk
             ? h(Svg, { key: 'b5', source: ModCharts.svg.pie(s.five.pct / 100, { size: 16, color: chartColor(lv), marker: elapsed }), alt: `5時間枠 ${s.five.pct}%`, width: 16, height: 16 })
             : h(Text, { key: 'b5', color: lv }, ModCharts.text.pie(s.five.pct / 100)),
           h(Text, { key: 'p5', color: lv, bold: true, tabular: true }, `${s.five.pct}%`),
           h(Text, { key: 'r5', dimColor: true, tabular: true }, `残り${fmtDur(s.five.resetsIn)}`),
-        )
+        ])
       }
       if (s.week) {
         const lv = level(s.week.pct, WEEK_TH)
-        top.push(sep('s1'), h(Text, { key: 'l7', dimColor: lv === 'success' }, '7d'), h(Text, { key: 'p7', color: lv === 'success' ? undefined : lv, dimColor: lv === 'success', bold: lv !== 'success', tabular: true }, `${s.week.pct}%`))
-      }
-      if (s.five) {
-        const p = paceOf(s.five, s.now)
-        const lv = p.willHit ? (s.five.pct >= 90 ? 'error' : 'warning') : 'success'
-        top.push(sep('s2'), p.willHit
-          ? h(Text, { key: 'pc', color: lv, bold: true }, `△ ${p.etaClock}に上限`)
-          : h(Box, { key: 'pc', gap: 1 }, h(Text, { color: 'success' }, '✓'), h(Text, { dimColor: true }, desk ? `リセット時 ${p.atReset}%` : `終了時${p.atReset}%`)))
+        groups.push([h(Text, { key: 'l7', dimColor: lv === 'success' }, '7d'), h(Text, { key: 'p7', color: lv === 'success' ? undefined : lv, dimColor: lv === 'success', bold: lv !== 'success', tabular: true }, `${s.week.pct}%`)])
       }
       if (s.cache) {
         const c = s.cache
-        top.push(sep('s3'), c.warm
+        groups.push([c.warm
           ? h(Text, { key: 'cc', color: c.leftSec <= 60 ? 'warning' : undefined, dimColor: c.leftSec > 60, bold: c.leftSec <= 60, tabular: true }, desk ? `⏱ キャッシュ ${fmtSec(c.leftSec)}` : `⏱${fmtSec(c.leftSec)}`)
-          : h(Text, { key: 'cc', dimColor: true }, desk ? '○ キャッシュ切れ' : '○切れ'))
+          : h(Text, { key: 'cc', dimColor: true }, desk ? '○ キャッシュ切れ' : '○切れ')])
       }
+      const top = groups.flatMap((g, i) => (i ? [sep(`s${i}`), ...g] : g))
       // 「詳しく ›」: 右ペインを「上限」タブで開く（モックの $.ui.open は何もしない。ペインは常に描いている）
       const more = h(Button, { key: 'more', plain: true, hotkey: 'd', dimColor: true, onPress: () => { $.mock.set({ tab: 'limits' }); $.ui.open({ id: 'token-cost', title: '使用状況' }) } }, '詳しく ›')
       return h(Box, { gap: 1, alignItems: 'center' }, ...top, h(Box, { key: 'sp', flexGrow: 1 }), more)
