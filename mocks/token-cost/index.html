@@ -223,6 +223,12 @@ ModMock.mount({
       if (!s.five && !s.cache) return next(e) // 最初の応答まではデータがないので場所を取らない
       const desk = e.surface !== 'terminal'
       const sep = key => h(Text, { key, dimColor: true }, '│')
+      // 帯の円: アプリ版の Svg は画像で、帯の行は項目をベースラインで揃えるため、そのまま置くと
+      // 画像の下端が文字のベースラインに乗って円が約 3px 上に浮く（Svg の余白・margin・top は効かない）。
+      // 先頭に改行しない空白の Text を置くと Box のベースラインがその文字のものになり、
+      // alignItems: 'center' で円がその文字の行の中央（= 数字の中心）に来る。
+      // ゼロ幅スペースだと行の高さがほぼ 0 になり、円が 5px 下がりすぎる（実測）
+      const pieBox = (key, props) => h(Box, { key, alignItems: 'center' }, h(Text, { key: 'nb' }, String.fromCharCode(0xa0)), h(Svg, { key: 'svg', ...props }))
 
       // 上段: 項目ごとにまとめ、間に区切り線を入れる（並びは コンテキスト → 5h → 7d → キャッシュ）
       const groups = []
@@ -234,7 +240,7 @@ ModMock.mount({
         groups.push([
           // アプリ版は見出しの文字なしで円だけ（マウスを乗せると説明）
           ...(desk
-            ? [h(Svg, { key: 'bx', source: ctxPieSvg(x.tokens, x.window, x.compactAt, near), alt: `コンテキスト ${tok(x.tokens)} / 上限 ${tok(x.window)} トークン。自動コンパクトまで あと ${tok(x.compactAt - x.tokens)}`, width: 16, height: 16, isInteractive: true })]
+            ? [pieBox('bx', { source: ctxPieSvg(x.tokens, x.window, x.compactAt, near), alt: `コンテキスト ${tok(x.tokens)} / 上限 ${tok(x.window)} トークン。自動コンパクトまで あと ${tok(x.compactAt - x.tokens)}`, width: 16, height: 16, isInteractive: true })]
             : [h(Text, { key: 'lx', dimColor: true }, 'ctx'), h(Text, { key: 'bx', color: near ? 'warning' : undefined }, ModCharts.text.pie(x.tokens / x.window))]),
           h(Text, { key: 'ca', color: near ? 'warning' : undefined, bold: near, tabular: true }, `${Math.round(x.tokens / 1000)}/${Math.round(x.window / 1000)}k`), // 帯は 1 行に収めたいので小数なし
         ])
@@ -245,7 +251,7 @@ ModMock.mount({
         groups.push([
           h(Text, { key: 'l5', dimColor: true }, '5h'),
           desk
-            ? h(Svg, { key: 'b5', source: ModCharts.svg.pie(s.five.pct / 100, { size: 16, color: chartColor(lv), marker: elapsed }), alt: `5時間枠 ${s.five.pct}%`, width: 16, height: 16 })
+            ? pieBox('b5', { source: ModCharts.svg.pie(s.five.pct / 100, { size: 16, color: chartColor(lv), marker: elapsed }), alt: `5時間枠 ${s.five.pct}%`, width: 16, height: 16 })
             : h(Text, { key: 'b5', color: lv }, ModCharts.text.pie(s.five.pct / 100)),
           h(Text, { key: 'p5', color: lv, bold: true, tabular: true }, `${s.five.pct}%`),
           h(Text, { key: 'r5', dimColor: true, tabular: true }, `残り${fmtDur(s.five.resetsIn)}`),
