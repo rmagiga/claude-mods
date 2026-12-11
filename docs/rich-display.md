@@ -34,7 +34,7 @@ on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
 
 - `e.surface` は `terminal` / `desktop` / `vscode` / `mobile`。分岐すると `$.ui.resolve(e)` の戻り値の型も絞り込まれる。
 - 書き方は 3 通り。**ツリーを返す**（置き換え）、**`next({ ...e, props })`**（props だけ変える）、**`next(e)`**（何もしない）。組み合わせもできて、`<Box>{await next(e)}<Text>…</Text></Box>` のように元の描画を包める。
-- ツリーが検証に通らない場合（そのサーフェスにない要素や受け付けない prop を使った場合）は、そのフックだけがスキップされ、エンジンの標準描画に戻る。壊れても致命的ではないが、**何も表示されないまま気づかない**ことがある。
+- ツリーが検証に通らない場合（受け付けない prop を使った、必須の prop がないなど）は、そのフックだけがスキップされ、エンジンの標準描画に戻る。壊れても致命的ではないが、**何も表示されないまま気づかない**ことがある。
 
 ---
 
@@ -97,10 +97,10 @@ on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
 
 | サイト | 開き方 | 表示先 | 向いているもの |
 | --- | --- | --- | --- |
-| **Pane** | `$.ui.open({ id, title })` → `{ component: 'Pane', requestId: id }` で描画 | terminal / desktop / vscode | ダッシュボード、ファイルツリー、ボード。desktop ではウィジェット（最小化した小さい表示）にもなる |
-| **AbovePrompt** | フックを書くだけ（Mod ごとに 1 行） | terminal / desktop / vscode | メーター、状態の帯、ペット |
+| **Pane** | `$.ui.open({ id, title })` → `{ component: 'Pane', requestId: id }` で描画 | 4 サーフェスすべて | ダッシュボード、ファイルツリー、ボード。desktop ではウィジェット（最小化した小さい表示）にもなる |
+| **AbovePrompt** | フックを書くだけ（Mod ごとに 1 行） | 4 サーフェスすべて | メーター、状態の帯、ペット |
 | **BesidePrompt** | フックを書くだけ | terminal（フルスクリーン）/ desktop Code タブ | 小さなバッジ、カウンタ（Box / Text / Client のみ） |
-| **Placed** | `$.ui.place({ id })` | terminal | トランスクリプトの末尾に残す行 |
+| **Placed** | `$.ui.place({ id })` | 4 サーフェスすべて | トランスクリプトの末尾に残す行 |
 | **ContextMenu** | フックを書くだけ | desktop | 右クリックメニューの項目 |
 | **Underlay** | フックを書くだけ | terminal（フルスクリーン） | 空いたセルに描く背景エフェクト |
 | **Backdrop** | `$.theme.set({ backdrop: { scene } })` | desktop / mobile | 動く背景（§4.3） |
@@ -256,7 +256,7 @@ const icon = e.surface === 'terminal'
   - テーマの colors に存在しないキーを書いた（`checkColors()` で確認できる）
   - コントラスト不足の style（3:1 未満）
   - Backdrop の scene を指定したのに、`Backdrop` サイトのフックがない
-  - サーフェスにない要素（terminal で Svg など）を使った → そのフックがスキップされる
+  - サーフェスにない要素（terminal で Svg など）を使った → その要素だけが空の Box になる。エラーも出ない（2.1.345 で確認）
 - ホットリロード中は、フックの失敗がトランスクリプトに dim 行（`<plugin>: ui.render hook skipped: …`）で表示される。それ以外では `claude --debug` で確認する。
 
 ---
