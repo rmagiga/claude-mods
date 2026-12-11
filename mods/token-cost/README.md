@@ -38,5 +38,5 @@ Pane は `/token-cost` で開き直せる。
 ## 実機で確かめること
 
 - [ ] アプリ版: 帯の 1 行・「詳しく ›」で右ペインが開くか・6 タブ・キャッシュの秒読み
-- [ ] ターミナル版: `claude --plugin-dir D:workclaude-modsmods	oken-cost` で帯と Pane（inline）の幅
+- [ ] ターミナル版: `claude --plugin-dir ./mods/token-cost` で帯と Pane（inline）の幅
 - [ ] 5時間枠・7日枠の値が `/usage` と合うか、トーストが 1 回ずつだけ出るか

@@ -1,64 +1,39 @@
 # Claude Mods
 
-複数の Claude Mod を1つのリポジトリで管理するモノレポです。
+Claude Code の見た目や動きを変える Mod 集です。デスクトップアプリ版とターミナル版（CLI）の両方で動くように作っています。
 
-## 構成
+## 使える Mod
 
-```
-claude-mods/
-├── .claude-plugin/marketplace.json   # 全Modの一覧（配布用マーケットプレイス）
-├── mods/
-│   └── <mod-name>/
-│       ├── .claude-plugin/plugin.json
-│       ├── hooks/hooks.json          # { "modules": ["./register.ts"] }
-│       ├── hooks/register.ts         # export const register: Register = (on) => {...}
-│       └── README.md
-└── scripts/
-    ├── new-mod.ps1                   # Mod雛形の作成 + marketplace登録
-    └── validate-all.ps1              # 全Modの検証
-```
+| Mod | 内容 | アプリ版 | ターミナル版 |
+| --- | --- | :-: | :-: |
+| [bash-fail-status](mods/bash-fail-status/README.md) | Bash コマンドが失敗したら、そのコマンドをステータス行に表示する（新しい Mod の雛形を兼ねたサンプル） | ✓ | ✓ |
+| [token-cost](mods/token-cost/README.md) | サブスクリプションの使用上限・ペース・キャッシュ・コンテキストを、プロンプト上の帯と右ペインで表示する | ✓ | ✓ |
 
-## 新しいModを作る
+## インストール
 
-```powershell
-./scripts/new-mod.ps1 -Name my-mod -Description "説明"
-```
+Claude Code で次を実行します。このリポジトリがまだマーケットプレイスとして追加されていなければ、一緒に追加されます。
 
-## 開発中に読み込む
-
-```powershell
-claude --plugin-dir ./mods/bash-fail-status
-```
-
-複数同時に試す場合は環境変数 `CLAUDE_CODE_PLUGIN_DIRS` に各Modフォルダを指定します。
-
-## 表示のモックを作る
-
-実装前に、Mod で描ける範囲だけで表示のモックを作って確認できます（Claude Code では `mod-mock` スキル）。
-
-```powershell
-./scripts/new-mock.ps1 -Name my-mod -Description "説明"
-node scripts/serve-mocks.mjs   # → http://localhost:4173/mocks/my-mod/
-```
-
-アプリ版とターミナル版を並べて表示し、そのサーフェスにない要素や存在しない prop を検証パネルで指摘します。
-
-## 検証
-
-```powershell
-./scripts/validate-all.ps1
-```
-
-## ドキュメント
-
-- [Mod の表示をリッチにする方法](docs/rich-display.md)
-- [人気・おすすめ Mod のデザイン調査と分析](docs/popular-mods-design.md)
-- [HTML のリッチな表現は Mod でどこまでできるか](docs/html-patterns-in-mods.md)
-
-## 配布
-
-GitHub に push 後、利用者は次でインストールできます。
-
-```
+```text
 /plugin install <mod-name> --marketplace <owner>/claude-mods
 ```
+
+`<owner>` は GitHub の公開先のアカウント名、`<mod-name>` は上の表の名前です。
+
+Claude Code 2.1.275 より前のバージョンでは、2 段階で入れます。
+
+```text
+/plugin marketplace add <owner>/claude-mods
+/plugin install <mod-name>@claude-mods
+```
+
+### 更新・削除
+
+```text
+/plugin marketplace update claude-mods
+/plugin update <mod-name>@claude-mods
+/plugin uninstall <mod-name>@claude-mods
+```
+
+## Mod を作る
+
+Mod の作り方・作業の流れ・スクリプトは [CONTRIBUTING.md](CONTRIBUTING.md) にあります。
