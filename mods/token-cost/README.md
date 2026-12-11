@@ -15,7 +15,7 @@ Pane は `/token-cost` で開き直せる。
 
 ## 状態
 
-`$.state` の `token-cost.state`（表示が読む値）と `token-cost.track`（計算のための記録）。型は [types/index.d.ts](types/index.d.ts)。場面: 通常 / ペースが速い / 上限間近 / キャッシュ切れ間近 / キャッシュ切れ / データなし（初期値は「データなし」）。
+`$.state` の `token-cost.state`（表示が読む値）と `token-cost.track`（計算のための記録）。型は [types/index.d.ts](types/index.d.ts)。場面: 通常 / ペースが速い / 上限間近 / 7日枠のペースが速い / キャッシュ切れ間近 / キャッシュ切れ / データなし（初期値は「データなし」）。
 
 ## データの出どころ
 
@@ -30,6 +30,7 @@ Pane は `/token-cost` で開き直せる。
 | キャッシュの読み書きの合計・ヒット率・ターンの行 | `turn.complete` の `usage`（メインの会話だけ） |
 | コンテキスト・内訳・コンパクトの位置 | `context`（内訳は `breakdown: "summary"` の `categories`）、`session.compact` の前後のトークン数 |
 | サブエージェント | `$.agent.list()`（5 秒ごと） |
+| 7日枠のペース（%/日）・上限に届く日時 | 枠の始まりからの平均（始まって 6 時間までは予測しない）。推移のグラフは `weekDaily` の日ごとの記録 |
 | 7日枠の日ごとの消費 | 日ごとの最後の使用率を `$.store` の `weekDaily` に保存し、その差 |
 | 換算額（今日・7日・今月） | 累計コストの差を `$.store` の `costDays` に日ごとに足す。プランの月額は `plan` |
 

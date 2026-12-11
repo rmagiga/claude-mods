@@ -29,17 +29,21 @@ import {
   modToasts,
   paceBarSvg,
   paceBarText,
+  paceChart,
   paceChartSvg,
   paceOf,
   pad2,
+  shortReset,
   tok,
   toneCss,
   toneOf,
   usd,
+  weekPaceChartSvg,
+  weekPaceOf,
 } from './view'
 
 // 状態（モックの $.mock.state）。State の形を変えたら shape のタグを上げる（前の版が保存した値は初期値として読まれる）
-const modState = atom({ plugin: 'token-cost', key: 'state' } as const, MOD_INITIAL, { shape: 'state-1' })
+const modState = atom({ plugin: 'token-cost', key: 'state' } as const, MOD_INITIAL, { shape: 'state-2' })
 // 計算のための記録（サンプル・期限・送信時の値など）。表示は読まない
 const trackState = atom({ plugin: 'token-cost', key: 'track' } as const, TRACK_INITIAL, { shape: 'track-1' })
 
@@ -237,9 +241,16 @@ export const register: Register = on => {
         h(Text, { key: 'r5', dimColor: true, tabular: true }, `残り${fmtDur(s.five.resetsIn)}`),
       ])
     }
+    // 7日枠: 使用率・上限に届く日時（届くときだけ）・リセット日時。「上限が先、リセットが後」の順で並べ、
+    // 間に合わないことが並びで分かるようにする。リセットは曜日と時刻だけ（7日枠は最長 7 日先なので曜日で足りる）
     if (s.week) {
-      const lv = level(s.week.pct, WEEK_TH)
-      groups.push([h(Text, { key: 'l7', dimColor: lv === 'success' }, '7d'), h(Text, { key: 'p7', color: lv === 'success' ? undefined : lv, dimColor: lv === 'success', bold: lv !== 'success', tabular: true }, `${s.week.pct}%`)])
+      const wp = weekPaceOf(s.week)
+      const lv0 = level(s.week.pct, WEEK_TH)
+      const lv = lv0 === 'success' && wp.willHit ? 'warning' : lv0
+      const g = [h(Text, { key: 'l7', dimColor: lv === 'success' }, '7d'), h(Text, { key: 'p7', color: lv === 'success' ? undefined : lv, dimColor: lv === 'success', bold: lv !== 'success', tabular: true }, `${s.week.pct}%`)]
+      if (wp.willHit) g.push(h(Text, { key: 'e7', color: lv, bold: true, tabular: true }, desk ? `${s.week.hitAtShort}に上限` : `上限${s.week.hitAtShort}`))
+      g.push(h(Text, { key: 'r7', dimColor: true, tabular: true }, desk ? `· ${shortReset(s.week.resetAt)}リセット` : `${shortReset(s.week.resetAt)}↺`))
+      groups.push(g)
     }
     if (s.cache) {
       const c = s.cache
@@ -289,6 +300,13 @@ export const register: Register = on => {
       const verdict = p.willHit
         ? h(Text, { key: 'v', color: lv5 === 'error' ? 'error' : 'warning' }, `△ 今のペース（${s.five.rate}%/時）だと ${p.etaClock} に上限に達します。リセット（${s.five.resetAt}）まで持たせるには ${Math.floor(p.target)}%/時 以下に。`)
         : h(Text, { key: 'v', color: 'success' }, `✓ 今のペース（${s.five.rate}%/時）ならリセットまで持ちます。リセット時の予測は ${p.atReset}%。`)
+      // 7日枠も同じ形で: 判定の文・ペースの棒・グラフ
+      const wp = weekPaceOf(s.week)
+      const tone7 = lv7 === 'error' ? 'error' : 'warning'
+      const verdict7 = wp.willHit
+        ? h(Text, { key: 'v7', color: tone7 }, `△ 今のペース（${s.week.rate}%/日）だと ${s.week.hitAt}ごろに上限に達します。リセット（${s.week.resetAt}）まで持たせるには 1日 ${Math.floor(wp.target)}% 以下に。`)
+        : h(Text, { key: 'v7', color: 'success' }, `✓ 今のペース（${s.week.rate}%/日）ならリセットまで持ちます。リセット時の予測は ${wp.atReset}%。`)
+      const proj7 = wp.willHit ? `100%（${s.week.hitAt}ごろ）` : `${wp.atReset}%（${s.week.resetAt}）`
       body = desk ? [
         h(Box, { key: 'g', gap: 2 },
           h(Box, { flexDirection: 'column', alignItems: 'center' },
@@ -315,9 +333,17 @@ export const register: Register = on => {
           { label: '持たせる目安', value: Math.floor(p.target), display: `${Math.floor(p.target)}%/時`, color: 'muted' },
         ], { width: 320, labelWidth: 84, max: Math.max(s.five.rate, p.target) * 1.15 }), alt: `今のペース ${s.five.rate}%/時、目安 ${Math.floor(p.target)}%/時`, width: 320 }),
         note('rn', p.willHit ? `目安より ${s.five.rate - Math.floor(p.target)}%/時 速いペースです。` : `目安まで ${Math.floor(p.target) - s.five.rate}%/時 の余裕があります。`),
+        heading('h2p', '7日枠のペース'),
+        verdict7,
+        h(Box, { key: 'pb7', flexDirection: 'column' },
+          h(Svg, { source: paceBarSvg(s.week.pct, wp.willHit ? 100 : wp.atReset, wp.willHit && lv7 === 'success' ? 'warning' : lv7, 300), alt: `今 ${s.week.pct}%、このペースだと ${proj7}`, width: 300, height: 16 }),
+          h(Box, { gap: 1 },
+            h(Text, { tabular: true }, `今 ${s.week.pct}% →`),
+            h(Text, { tabular: true, color: wp.willHit ? tone7 : undefined, bold: wp.willHit }, proj7))),
+        h(Svg, { key: 'pace7', source: weekPaceChartSvg(s.week, wp), alt: `7日枠のペース。今 ${s.week.pct}%、${wp.willHit ? `このペースだと ${s.week.hitAt}ごろ上限` : `リセット時の予測 ${wp.atReset}%`}`, width: 320 }),
         heading('h2', '7日枠: 日ごとの消費'),
         h(Svg, { key: 'cols', source: ModCharts.svg.columns(s.week.daily, { x: s.week.days, highlightLast: true, format: v => `${v}%`, width: 320, height: 110 }), alt: `7日枠の日ごとの消費。今日 ${s.week.daily[6]}%`, width: 320, isInteractive: true }),
-        note('n1', `残り${s.week.resetsInText}で ${100 - s.week.pct}%。1日あたり ${Math.floor((100 - s.week.pct) / s.week.daysLeft)}% までなら持ちます。`),
+        note('n1', `残り${s.week.resetsInText}で ${100 - s.week.pct}%。今のペースは 1日 ${s.week.rate}%、1日 ${Math.floor(wp.target)}% までなら持ちます。`),
       ] : [
         c.meter({ key: 'm5', label: `5時間枠 残り${fmtDur(s.five.resetsIn)}`, ratio: s.five.pct / 100, thresholds: [0.8, 0.9] }),
         c.meter({ key: 'm7', label: `7日枠 〜${s.week.resetAt}`, ratio: s.week.pct / 100, thresholds: [0.7, 0.9] }),
@@ -330,9 +356,12 @@ export const register: Register = on => {
           h(Box, { gap: 1 }, h(Box, { width: 14 }, h(Text, { dimColor: true }, '持たせる目安')), h(Text, { dimColor: true }, ModCharts.text.bar(p.target / Math.max(s.five.rate, p.target), 12)), h(Text, { tabular: true }, `${Math.floor(p.target)}%/時`))),
         h(Text, { key: 'h1c', bold: true }, '5時間枠の推移'),
         h(Box, { key: 'br', flexDirection: 'column' }, ...ModCharts.text.braille(s.five.history, 24, 3, { min: 0, max: 100 }).map((l, i) => h(Text, { key: `br${i}`, color: lv5 }, l))),
+        h(Text, { key: 'h2p', bold: true }, '7日枠のペース'),
+        verdict7,
+        h(Box, { key: 'pb7', gap: 1 }, h(Text, { color: wp.willHit && lv7 === 'success' ? 'warning' : lv7 }, paceBarText(s.week.pct, wp.willHit ? 100 : wp.atReset, 20)), h(Text, { tabular: true }, `${s.week.pct}% → ${proj7}`)),
         h(Text, { key: 'h2', bold: true }, '7日枠: 日ごとの消費'),
         h(Box, { key: 'cl', flexDirection: 'column' }, ...ModCharts.text.columns(s.week.daily, 3).map((l, i) => h(Text, { key: `cl${i}`, color: lv7 === 'success' ? 'claude' : lv7 }, l.split('').map(ch => ch + ch).join(' '))), h(Text, { dimColor: true }, s.week.days.join(' '))), // 曜日は全角 2 セルなので棒も 2 セル幅にそろえる
-        note('n1', `1日あたり ${Math.floor((100 - s.week.pct) / s.week.daysLeft)}% までなら持ちます`),
+        note('n1', `今のペース 1日 ${s.week.rate}% · 1日 ${Math.floor(wp.target)}% までなら持ちます`),
       ]
     }
 

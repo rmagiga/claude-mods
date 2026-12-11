@@ -80,6 +80,26 @@ test('7日枠の日ごとの消費は、前に記録した日との差', () => {
   expect(r.patch.week?.daily[6]).toBe(10)
 })
 
+test('7日枠のペース: 枠の始まりからの平均で、リセット前に上限に届くならその日時を出す', () => {
+  // 枠は 12/6(日) 9:00〜12/13(日) 9:00。今は 4.175 日目
+  const week = (pct: number) => usage(58, { rateLimits: [
+    { kind: 'five_hour', percentUsed: 58, resetsAt: new Date(RESET).toISOString() },
+    { kind: 'seven_day', percentUsed: pct, resetsAt: new Date(WEEK_RESET).toISOString() },
+  ] })
+  const slow = applyUsage(MOD_INITIAL, TRACK_INITIAL, week(48), NOW, {}, {}).patch.week
+  expect(slow?.rate).toBe(11)
+  expect(slow?.hitAt).toBe(null)
+  expect(slow?.axis).toEqual(['日', '月', '火', '水', '木', '金', '土', '日'])
+  // 78% / 4.175 日 ≈ 18.7%/日 → 残り 22% は約 28 時間後（12/11 17:28）
+  const daily = { '2026-12-06': 5, '2026-12-07': 20, '2026-12-09': 50 }
+  const fast = applyUsage(MOD_INITIAL, TRACK_INITIAL, week(78), NOW, daily, {}).patch.week
+  expect(fast?.rate).toBe(19)
+  expect(fast?.hitAt).toBe('12/11(金) 17時')
+  expect(fast?.hitAtShort).toBe('金17時')
+  // 日の境目（9:00）ごとに、前の日の最後の記録。記録のない日は前の値のまま。最後が今
+  expect(fast?.history).toEqual([0, 5, 20, 20, 50, 78])
+})
+
 test('キャッシュミスの原因が変わったら記録に足す（同じなら足さない）', () => {
   const u = usage(58, { promptCache: { isWarm: true, expiresAt: NOW + 300_000, ttl: '5m', lastMissCauses: ['tools_changed'], recacheTokens: 61000 } })
   const first = applyUsage(MOD_INITIAL, TRACK_INITIAL, u, NOW, {}, {})
