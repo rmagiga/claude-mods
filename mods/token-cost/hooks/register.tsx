@@ -209,17 +209,20 @@ export const register: Register = on => {
 
     // 上段: 項目ごとにまとめ、間に区切り線を入れる（並びは コンテキスト → 5h → 7d → キャッシュ）
     const groups = []
-    // コンテキスト: 「使用量 / 上限」を円とトークン数で見せる（% だけだと何の割合か分からない）。
-    // 円は 5h と同じ形。目印の線が自動コンパクトの位置。自動コンパクトまで 20k を切ったら黄色
+    // コンテキスト: 自動コンパクト（会話の要約）までの予測。円の満杯 = 要約が起きる位置。
+    // 上限（200k / 1M）は判断に使わないので、マウスを乗せたときの説明にだけ出す。
+    // 要約まで 20k を切ったら黄色で「まもなく要約」
     if (s.context && s.context.tokens != null) {
       const x = s.context
       const near = x.compactAt - x.tokens < 20000
+      const used = Math.min(100, Math.round((x.tokens / x.compactAt) * 100))
+      const tip = `コンテキスト（この会話で Claude が覚えている量）\n${tok(x.tokens)} / 要約の位置 ${tok(x.compactAt)}（上限 ${tok(x.window)}）\n要約されるまで あと ${tok(x.compactAt - x.tokens)}`
       groups.push([
-        // アプリ版は見出しの文字なしで円だけ（マウスを乗せると説明）
-        ...(desk
-          ? [pieBox('bx', { source: ctxPieSvg(x.tokens, x.window, x.compactAt, near), alt: `コンテキスト ${tok(x.tokens)} / 上限 ${tok(x.window)} トークン。自動コンパクトまで あと ${tok(x.compactAt - x.tokens)}`, width: 16, height: 16, isInteractive: true })]
-          : [h(Text, { key: 'lx', dimColor: true }, 'ctx'), h(Text, { key: 'bx', color: near ? 'warning' : undefined }, ModCharts.text.pie(x.tokens / x.window))]),
-        h(Text, { key: 'ca', color: near ? 'warning' : undefined, bold: near, tabular: true }, `${Math.round(x.tokens / 1000)}/${Math.round(x.window / 1000)}k`), // 帯は 1 行に収めたいので小数なし
+        // アプリ版は見出しの文字なしで円だけ。ターミナル版は円の文字（○◔◑◕●）
+        desk
+          ? pieBox('bx', { source: ctxPieSvg(x.tokens, x.compactAt, near, tip), alt: tip.replace(/\n/g, '。'), width: 16, height: 16, isInteractive: true })
+          : h(Text, { key: 'bx', color: near ? 'warning' : undefined }, ModCharts.text.pie(x.tokens / x.compactAt)),
+        h(Text, { key: 'ca', color: near ? 'warning' : undefined, bold: near, tabular: true }, near ? 'まもなく要約' : `あと${100 - used}%で要約`),
       ])
     }
     if (s.five) {

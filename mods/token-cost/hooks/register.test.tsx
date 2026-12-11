@@ -1065,6 +1065,217 @@ const SCENARIOS: Record<string, unknown> = {
       "month": 214.7
     }
   },
+  "まもなく要約": {
+    "now": "13:12",
+    "tab": "limits",
+    "plan": 100,
+    "five": {
+      "pct": 58,
+      "start": "10:00",
+      "resetAt": "15:00",
+      "resetsIn": 108,
+      "rate": 14,
+      "turnDelta": 2.4,
+      "history": [
+        0,
+        7,
+        15,
+        22,
+        34,
+        41,
+        52,
+        58
+      ]
+    },
+    "week": {
+      "pct": 48,
+      "resetAt": "12/13(土) 9:00",
+      "resetsInText": "2日20時間",
+      "daysLeft": 2.8,
+      "daily": [
+        6,
+        9,
+        3,
+        11,
+        0,
+        9,
+        10
+      ],
+      "days": [
+        "木",
+        "金",
+        "土",
+        "日",
+        "月",
+        "火",
+        "水"
+      ]
+    },
+    "cache": {
+      "warm": true,
+      "leftSec": 212,
+      "ttl": "5m",
+      "hit": 0.86,
+      "recache": 84200,
+      "read": 1240000,
+      "write": 182000,
+      "uncached": 30200,
+      "miss": [
+        "tools_changed"
+      ],
+      "misses": [
+        {
+          "at": "12:34",
+          "cause": "tools_changed",
+          "tokens": 61000
+        },
+        {
+          "at": "11:05",
+          "cause": "ttl_expired_5m",
+          "tokens": 48000
+        }
+      ]
+    },
+    "context": {
+      "tokens": 818000,
+      "window": 1000000,
+      "compactAt": 835000,
+      "compactions": [
+        {
+          "at": "11:42",
+          "before": 171000,
+          "after": 38000
+        }
+      ],
+      "parts": [
+        {
+          "label": "システム",
+          "value": 6200
+        },
+        {
+          "label": "ツール",
+          "value": 14800
+        },
+        {
+          "label": "MCP",
+          "value": 9100
+        },
+        {
+          "label": "メモリ",
+          "value": 3300
+        },
+        {
+          "label": "メッセージ",
+          "value": 49000
+        }
+      ]
+    },
+    "turns": [
+      {
+        "at": "12:21",
+        "text": "ログイン画面のテストを追加",
+        "delta": 4.1,
+        "input": 3100,
+        "output": 9800,
+        "cacheRead": 61000,
+        "hit": 0.9
+      },
+      {
+        "at": "12:34",
+        "text": "CI の失敗を調べて",
+        "delta": 6.8,
+        "input": 18400,
+        "output": 7200,
+        "cacheRead": 22000,
+        "hit": 0.42
+      },
+      {
+        "at": "12:48",
+        "text": "型エラーを直す",
+        "delta": 1.9,
+        "input": 1200,
+        "output": 3400,
+        "cacheRead": 70000,
+        "hit": 0.93
+      },
+      {
+        "at": "12:59",
+        "text": "README を更新",
+        "delta": 1.2,
+        "input": 900,
+        "output": 2100,
+        "cacheRead": 74000,
+        "hit": 0.94
+      },
+      {
+        "at": "13:10",
+        "text": "リファクタリングの計画",
+        "delta": 2.4,
+        "input": 2600,
+        "output": 5100,
+        "cacheRead": 79000,
+        "hit": 0.86
+      }
+    ],
+    "agents": [
+      {
+        "name": "Explore",
+        "desc": "API の使い方を調査",
+        "tokens": 41200,
+        "window": 200000,
+        "samples": [
+          2,
+          6,
+          11,
+          17,
+          22,
+          26,
+          30,
+          33,
+          35,
+          37,
+          38,
+          39,
+          40,
+          40,
+          41,
+          41
+        ],
+        "running": false
+      },
+      {
+        "name": "general-purpose",
+        "desc": "テストを並列で修正",
+        "tokens": 18700,
+        "window": 200000,
+        "samples": [
+          0,
+          1,
+          2,
+          4,
+          5,
+          7,
+          8,
+          9,
+          11,
+          12,
+          13,
+          15,
+          16,
+          17,
+          18,
+          19
+        ],
+        "running": true
+      }
+    ],
+    "cost": {
+      "session": 4.82,
+      "today": 12.4,
+      "week": 61.3,
+      "month": 214.7
+    }
+  },
   "データなし": {
     "now": "13:12",
     "tab": "limits",
@@ -1204,6 +1415,7 @@ const PASS_THROUGH: Record<string, string[]> = {
   "上限間近": [],
   "キャッシュ切れ間近": [],
   "キャッシュ切れ": [],
+  "まもなく要約": [],
   "データなし": [
     "AbovePrompt/desktop",
     "AbovePrompt/terminal"

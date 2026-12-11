@@ -179,6 +179,9 @@ function cacheFrom(pc: NonNullable<SessionUsage['promptCache']>, prev: Cache | n
 /** コンテキスト。内訳は breakdown を受け取ったときだけ作り直す（並びは PART_LABELS）。 */
 function contextFrom(c: SessionUsage['context'], prev: Context, breakdown?: SessionContextBreakdown): Context {
   const next: Context = { ...prev, tokens: c.tokens ?? null, window: c.window }
+  // 内訳（本物のしきい値）が届くまでは、上限から見積もる。上限が変わったら（モデルの切り替えなど）見積もり直す。
+  // 初期値の 167000 は 200k 用なので、1M のモデルでそのまま使うと「要約まで」が大きくずれる
+  if (c.window !== prev.window) next.compactAt = Math.round(c.window * 0.835)
   if (!breakdown) return next
   const sum = (ids: string[]) => breakdown.categories.filter(x => !x.isDeferred && x.id && ids.includes(x.id)).reduce((a, x) => a + x.tokens, 0)
   const values = [

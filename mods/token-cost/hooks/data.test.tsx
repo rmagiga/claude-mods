@@ -46,6 +46,16 @@ test('測定から 5時間枠・7日枠・キャッシュ・コンテキスト�
   expect(r.weekDaily[dateKey(NOW)]).toBe(48)
 })
 
+test('要約の位置: 内訳が届くまでは上限から見積もり、届いたら本物のしきい値にする', () => {
+  const big = { ...usage(58), context: { tokens: 300000, window: 1000000, percent: 30 } }
+  const r = applyUsage(MOD_INITIAL, TRACK_INITIAL, big, NOW, {}, {})
+  expect(r.patch.context?.compactAt).toBe(835000)
+  const s = { ...MOD_INITIAL, context: r.patch.context! }
+  // 同じ上限のままなら、届いた本物のしきい値を上書きしない
+  const withReal = { ...s, context: { ...s.context, compactAt: 900000 } }
+  expect(applyUsage(withReal, TRACK_INITIAL, big, NOW, {}, {}).patch.context?.compactAt).toBe(900000)
+})
+
 test('ペースは直近 1 時間の伸びで出す', () => {
   const track = { ...TRACK_INITIAL, samples: [{ t: NOW - 70 * MIN, pct: 40 }, { t: NOW - 30 * MIN, pct: 50 }] }
   const r = applyUsage(MOD_INITIAL, track, usage(58), NOW, {}, {})

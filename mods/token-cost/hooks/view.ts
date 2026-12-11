@@ -57,22 +57,18 @@ export function paceBarSvg(pct, projected, lv, width = 140) {
 }
 
 /**
- * 帯のコンテキストの円（塗りが使用量、線が自動コンパクトの位置）。
+ * 帯のコンテキストの円: 満杯 = 自動コンパクト（会話の要約）が起きる位置。上限（window）は使わない。
  * 見出しの文字は置かない。マウスを乗せると <title> の説明が出る（Svg に isInteractive が要る）。
  */
-export function ctxPieSvg(tokens, window, compactAt, near) {
+export function ctxPieSvg(tokens, compactAt, near, tip) {
   const w = 16, h = 16, c = 8, r = 7
   const A = p => -Math.PI / 2 + Math.max(0, Math.min(1, p)) * Math.PI * 2
   const P = a => `${(c + r * Math.cos(a)).toFixed(1)} ${(8 + r * Math.sin(a)).toFixed(1)}`
-  const v = Math.min(1, tokens / window), tone = near ? 'warning' : 's1'
-  const k = n => `${Math.round(n / 1000)}k`
-  const tip = `コンテキスト（この会話で Claude が覚えている量）\n${k(tokens)} / 上限 ${k(window)} トークン\n自動コンパクトまで あと ${k(compactAt - tokens)}`
+  const v = Math.min(1, tokens / compactAt), tone = near ? 'warning' : 's1'
   let b = `<title>${tip}</title><rect width="${w}" height="${h}" fill="transparent"/>`
-  // 円
   b += `<circle cx="${c}" cy="8" r="${r}" class="f-track"/>`
   if (v >= 0.999) b += `<circle cx="${c}" cy="8" r="${r}" class="f-${tone}"/>`
   else if (v > 0) b += `<path d="M${c} 8L${P(A(0))}A${r} ${r} 0 ${v > 0.5 ? 1 : 0} 1 ${P(A(v))}Z" class="f-${tone}"/>`
-  b += `<path d="M${c} 8L${P(A(compactAt / window))}" class="s-text" stroke-width="1.5" stroke-linecap="round"/>`
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${toneCss()}${b}</svg>`
 }
 
@@ -172,6 +168,7 @@ export const SCENARIOS = {
   '上限間近': { ...BASE, five: { ...BASE.five, pct: 92, rate: 30, turnDelta: 7.5, history: [0, 12, 25, 38, 52, 66, 80, 92] }, week: { ...BASE.week, pct: 78, daily: [9, 14, 6, 15, 2, 14, 18] } },
   'キャッシュ切れ間近': { ...BASE, cache: { ...BASE.cache, leftSec: 25 } },
   'キャッシュ切れ': { ...BASE, cache: { ...BASE.cache, warm: false, leftSec: 0, hit: 0, miss: ['ttl_expired_5m'], misses: [{ at: '13:12', cause: 'ttl_expired_5m', tokens: 84200 }, ...BASE.cache.misses] } },
+  'まもなく要約': { ...BASE, context: { ...BASE.context, window: 1000000, compactAt: 835000, tokens: 818000 } },
   'データなし': { ...BASE, five: null, week: null, cache: null, context: { ...BASE.context, tokens: null, compactions: [] }, turns: [], agents: [], cost: { session: 0, today: 0, week: 0, month: 0 } },
 }
 
