@@ -5,27 +5,29 @@
  *   （JSX はこの h 呼び出しにコンパイルされるので、実装時はほぼそのまま register.tsx に移せる）
  * - `$.ui.resolve(e)` はサーフェスごとの要素テーブルを返す。そのサーフェスにない要素や
  *   存在しない prop・値を使うと検証パネルに出る（エンジンならフックがスキップされるもの）。
- * - 要素・props・サイトの範囲は Claude Code 2.1.335 の型定義（claude-code/index.d.ts）に合わせている。
- *   ビルドが上がったら reference.md と、このファイル先頭のテーブルを更新する。
+ * - 要素・props・テーマキーの範囲は mod-spec.js（型定義から scripts/gen-kit-spec.mjs で生成）を使う。
+ *   ここにあるのは、型定義に書かれていないこと（サイトとサーフェスの対応・説明文だけの制約）と描き方。
+ *   ビルドが上がったら mod-spec.js を作り直し、差分に合わせてこのファイルと reference.md を直す。
  *
  * 依存なし。file:// で開いても、Artifact として公開しても動く。
  */
 ;(function () {
   'use strict'
 
-  // ───────────────────────────── 範囲の定義（型定義 2.1.335 由来） ─────────────────────────────
+  const SPEC = window.ModSpec
+  if (!SPEC) throw new Error('mod-spec.js が読み込まれていません。mod-mock.js より前に <script src="mod-spec.js"></script> を書きます')
+
+  // ───────────────────────────── 範囲の定義（mod-spec.js ＋ 型にない制約） ─────────────────────────────
 
   const SURFACES = ['desktop', 'terminal']
   const SURFACE_LABEL = { desktop: 'アプリ版', terminal: 'ターミナル版' }
 
   /** サーフェスごとに `$.ui.resolve(e)` が返す要素。Shader は Backdrop 専用なので扱わない。 */
-  const ELEMENTS = {
-    desktop: ['Box', 'Text', 'Button', 'Link', 'Input', 'Select', 'Code', 'Markdown', 'Progress', 'Client', 'Svg'],
-    terminal: ['Box', 'Text', 'Button', 'Link', 'Input', 'Select', 'Code', 'Markdown', 'Progress', 'Client', 'Raster', 'Image'],
-  }
+  const ELEMENTS = {}
+  for (const s of SURFACES) ELEMENTS[s] = SPEC.elements[s].filter(n => n !== 'Shader')
   /** Client モジュールが描けるツリーの要素（型定義 ClientElements）。 */
   const CLIENT_ELEMENTS = ['Box', 'Text', 'Button', 'Link', 'Input', 'Select', 'Code', 'Markdown']
-  const ALL_ELEMENTS = ['Box', 'Text', 'Button', 'Link', 'Input', 'Select', 'Code', 'Markdown', 'Progress', 'Client', 'Svg', 'Raster', 'Image', 'Shader']
+  const ALL_ELEMENTS = [...new Set(SURFACES.flatMap(s => SPEC.elements[s]))]
 
   /** 描画サイトとサーフェス。terminalFullscreen は「ターミナルのフルスクリーン時だけ」。 */
   const SITES = {
@@ -41,50 +43,18 @@
     Spinner: { desktop: true, terminal: true, note: '処理中の表示' },
   }
 
-  const E = (...values) => ({ enum: values })
   const SPACE_TOKENS = { xs: 0.5, sm: 1, md: 2, lg: 3, xl: 4 }
   const BORDER_STYLES = ['single', 'double', 'round', 'bold', 'classic', 'arrow', 'dashed', 'quote']
-  const THEME_KEYS = ['text', 'inverseText', 'inactive', 'subtle', 'suggestion', 'remember', 'success', 'error', 'warning', 'merged', 'claude', 'permission', 'planMode', 'autoAccept', 'promptBorder', 'bashBorder', 'ide', 'diffAdded', 'diffRemoved', 'diffAddedDimmed', 'diffRemovedDimmed', 'diffAddedWord', 'diffRemovedWord']
+  const THEME_KEYS = SPEC.themeKeys
 
-  const spaceProps = {}
-  for (const k of ['gap', 'columnGap', 'rowGap', 'margin', 'marginX', 'marginY', 'marginTop', 'marginBottom', 'marginLeft', 'marginRight', 'padding', 'paddingX', 'paddingY', 'paddingTop', 'paddingBottom', 'paddingLeft', 'paddingRight']) spaceProps[k] = 'space'
-
-  const TEXT_STYLE = {
-    color: 'color', backgroundColor: 'color', dimColor: 'bool', bold: 'bool', italic: 'bool', underline: 'bool', strikethrough: 'bool', inverse: 'bool',
-  }
-  const PROPS = {
-    Box: Object.assign({
-      key: 'str', hover: 'boxHover', position: E('relative', 'absolute'), top: 'num', left: 'num', right: 'num', bottom: 'num', anchor: E('above'),
-      flexDirection: E('row', 'column', 'row-reverse', 'column-reverse'), flexGrow: 'num', flexShrink: 'num', flexWrap: E('nowrap', 'wrap', 'wrap-reverse'),
-      alignItems: E('flex-start', 'center', 'flex-end', 'stretch'), alignSelf: E('flex-start', 'center', 'flex-end', 'auto'),
-      justifyContent: E('flex-start', 'center', 'flex-end', 'space-between', 'space-around', 'space-evenly'),
-      width: 'size', height: 'size', minWidth: 'size', minHeight: 'size',
-      borderStyle: 'border', borderColor: 'color', borderDimColor: 'bool', backgroundColor: 'color',
-      overflow: E('visible', 'hidden'), overflowX: E('visible', 'scroll'), display: E('flex', 'none'), mono: 'bool', blur: 'num',
-    }, spaceProps),
-    Text: Object.assign({
-      key: 'str', hover: 'textHover', size: E('caption', 'footnote', 'body', 'heading', 'title'), weight: E('regular', 'medium', 'semibold', 'bold'),
-      mono: 'bool', tabular: 'bool', dir: E('ltr', 'rtl'),
-      wrap: E('wrap', 'end', 'middle', 'truncate', 'truncate-start', 'truncate-middle', 'truncate-end', 'clip'), maxLines: 'num',
-    }, TEXT_STYLE),
-    Button: { key: 'str', label: 'str', hotkey: 'hotkey', action: 'str', plain: E(true), dimColor: 'bool', variant: E('primary', 'secondary'), role: E('dismiss'), autoFocus: E(true), hover: 'textHover', onPress: 'fn' },
-    Link: { key: 'str', href: 'str', label: 'str' },
-    Input: { key: 'str', label: 'str', placeholder: 'str', value: 'str', submitLabel: 'str', rows: 'num', autoFocus: E(true), onInput: 'fn', onSubmit: 'fn' },
-    Select: { key: 'str', label: 'str', options: 'options', value: 'str', autoFocus: E(true), onSelect: 'fn' },
-    Code: { key: 'str', source: 'str', language: 'str', path: 'str', startLine: 'num', format: E('source', 'diff'), wrap: E('wrap', 'truncate-end') },
-    Markdown: { key: 'str', text: 'str', dimColor: 'bool', onLinkPress: 'fn', pressableLinks: 'any' },
-    Progress: { key: 'str', label: 'str', value: 'num', max: 'num', valueText: 'str', color: 'color' },
-    Client: { key: 'str', module: 'str', props: 'any', width: 'size', height: 'size', flexGrow: 'num' },
-    Svg: { key: 'str', source: 'str', alt: 'str', width: 'num', height: 'num', isInteractive: 'bool' },
-    Raster: { key: 'str', columns: 'num', rows: 'num', cells: 'str' },
-    Image: { key: 'str', source: 'any', columns: 'num', rows: 'num', alt: 'str' },
-  }
-  const BOX_HOVER = { scope: 'str', borderStyle: 'border', borderColor: 'color', borderDimColor: 'bool', backgroundColor: 'color', display: E('flex'), top: 'num', left: 'num', right: 'num', bottom: 'num' }
-  const TEXT_HOVER = Object.assign({ scope: 'str' }, TEXT_STYLE)
-  const REQUIRED = {
-    Button: ['onPress'], Link: ['href'], Input: ['key', 'onSubmit'], Select: ['key', 'options', 'onSelect'], Code: ['source'], Markdown: ['text'],
-    Progress: ['label'], Svg: ['source', 'alt'], Raster: ['key', 'columns', 'rows', 'cells'], Image: ['source', 'columns', 'rows', 'alt'], Client: ['key', 'module'],
-  }
+  // 型では string などとしか書かれていないものを、説明文に合わせて細かく検査する
+  const REFINE = { Box: { borderStyle: 'border' }, Button: { hotkey: 'hotkey' }, Select: { options: 'options' } }
+  // key は JSX としてどの要素にも書ける（型にない要素ではエンジンが捨てる）
+  const PROPS = {}
+  for (const name of Object.keys(SPEC.props)) PROPS[name] = Object.assign({ key: 'str' }, SPEC.props[name], REFINE[name])
+  const BOX_HOVER = Object.assign({}, SPEC.hover.Box, REFINE.Box)
+  const TEXT_HOVER = SPEC.hover.Text
+  const REQUIRED = SPEC.required
   /** 子を持てない要素（Link と Button は文字の子を持てる）。 */
   const LEAVES = ['Input', 'Select', 'Code', 'Markdown', 'Progress', 'Svg', 'Raster', 'Image', 'Client']
 
@@ -1282,7 +1252,7 @@
       if (token !== this._tok) return
       // 範囲外のサイト
       for (const site of Object.keys(cfg.sites || {})) {
-        if (!SITES[site]) issues.push({ level: 'skip', where: site, message: `${site} はモックが扱う描画サイトにない（${Object.keys(SITES).join(', ')}）`, site, surface: '-' })
+        if (!SITES[site]) issues.push({ level: 'skip', where: site, message: `${site} は${SPEC.sites[site] ? '本物にはあるが、モックでは描けない' : '存在しない描画サイト'}（モックで描けるのは ${Object.keys(SITES).join(', ')}）`, site, surface: '-' })
       }
       this.paint(built, issues)
     }

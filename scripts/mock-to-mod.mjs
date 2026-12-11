@@ -27,12 +27,8 @@
 //    （自分の state.set のフックは自分の書き込みを聞かないので、そこでは出せない）
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { join, resolve, dirname, relative } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
-import vm from 'node:vm'
-
-const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
-const kit = join(root, '.claude/skills/mod-mock/kit')
+import { drawMock, helperSources, loadMock, root, siteTests, testSitesFor } from './lib/load-mock.mjs'
 
 // ───────────── 引数 ─────────────
 const args = process.argv.slice(2)
@@ -48,25 +44,12 @@ if (!mockArg) {
   process.exit(1)
 }
 const htmlPath = /[\\/]|\.html$/.test(mockArg) ? resolve(mockArg) : join(root, 'mocks', mockArg, 'index.html')
-if (!existsSync(htmlPath)) { console.error(`${htmlPath} がありません`); process.exit(1) }
-const html = readFileSync(htmlPath, 'utf8')
 const mockRel = relative(root, htmlPath).replace(/\\/g, '/')
 
 // ───────────── モックを読む ─────────────
-const scripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1])
-const script = scripts.find(s => s.includes('ModMock.mount('))
-if (!script) { console.error('ModMock.mount( を含む <script> が見つかりません'); process.exit(1) }
-const prefix = script.slice(0, script.indexOf('ModMock.mount(')).replace(/^\s*\/\*[\s\S]*?\*\/\s*/, '').trim()
-
-// キットのグラフ・部品は本物を読み込み、ModMock だけ差し替えて config を受け取る
-let config
-const ctx = { console, btoa, atob, h: (type, props, ...children) => ({ type, props, children }), Fragment: 'Fragment' }
-ctx.window = ctx; ctx.self = ctx
-vm.createContext(ctx)
-for (const f of ['mod-charts.js', 'mod-components.js']) vm.runInContext(readFileSync(join(kit, f), 'utf8'), ctx, { filename: f })
-ctx.ModMock = { clients: {}, mount: c => { config = c }, rasterCells: () => '', cellWidth: s => String(s).length }
-vm.runInContext(script, ctx, { filename: htmlPath })
-if (!config) { console.error('ModMock.mount が呼ばれませんでした'); process.exit(1) }
+let mock
+try { mock = loadMock(htmlPath) } catch (err) { console.error(err.message); process.exit(1) }
+const { script, prefix, config } = mock
 
 const modName = nameArg || config.name
 if (!/^[a-z0-9][a-z0-9-]*$/.test(modName || '')) { console.error(`Mod の名前が不正です: ${modName}（小文字・数字・ハイフン。--name で指定）`); process.exit(1) }
@@ -212,25 +195,9 @@ function infer(values) {
 const stateType = infer(Object.values(scenarios))
 
 // ───────────── テスト用のサイトの props（本物の型どおり） ─────────────
-const SITE_TEST = {
-  Pane: { surfaces: ['desktop', 'terminal'], props: { title: pane?.title, isFocused: false, bodyColumns: 40, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} }, extra: { requestId: pane?.id }, also: [{ surface: 'desktop', props: { placement: 'widget' } }] },
-  AbovePrompt: { surfaces: ['desktop', 'terminal'], props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 1, bodyColumns: 80, scroll: { offset: 0, bodyRows: 1 }, view: {} } },
-  BesidePrompt: { surfaces: ['desktop', 'terminal'], props: { maxColumns: 20, floatRows: 1, floatColumns: 20, isWorking: false, view: {} } },
-  StatusLine: { surfaces: ['terminal'], props: { text: null, isManaged: false, isWorking: false } },
-  ContextMenu: { surfaces: ['desktop'], props: {} },
-  ToolUse: { surfaces: ['desktop', 'terminal'], props: { tool: 'Bash', input: { command: 'ls' }, isRunning: false, isErrored: false, isInterrupted: false } },
-  UserMessage: { surfaces: ['desktop', 'terminal'], props: { text: 'こんにちは', origin: { kind: 'user' }, isExpanded: false } },
-  AssistantMessage: { surfaces: ['desktop', 'terminal'], props: { text: 'はい', isFirstOfReply: true } },
-  Spinner: { surfaces: ['desktop', 'terminal'], props: { word: 'Working', message: null, suffix: '', mode: 'responding' } },
-  Placed: { surfaces: ['terminal'], props: { id: 'x', plugin: modName } },
-}
-const testSites = []
-for (const n of siteNames) {
-  const t = SITE_TEST[n]
-  if (!t) { todo(`sites.${n}: テストの props を用意していない。register.test.tsx に足す`); continue }
-  for (const surface of t.surfaces) testSites.push({ id: `${n}/${surface}`, component: n, surface, ...(t.extra || {}), props: t.props })
-  for (const a of t.also || []) testSites.push({ id: `${n}/${a.surface}/${a.props.placement}`, component: n, surface: a.surface, ...(t.extra || {}), props: { ...t.props, ...a.props } })
-}
+const SITE_TEST = siteTests(pane, modName)
+const { sites: testSites, unknown: untested } = testSitesFor(siteNames, pane, modName)
+for (const n of untested) todo(`sites.${n}: テストの props を用意していない。scripts/lib/load-mock.mjs の siteTests に足す`)
 
 // モックのフックを場面ごとに Node で動かし、next(e) をそのまま返す（何も描かない）組み合わせを調べる。
 // テストでは、それ以外の組み合わせでエンジンの代わりが描かれたら「フックが飛ばされた」として落とす。
@@ -239,12 +206,8 @@ for (const [scene, value] of Object.entries(scenarios)) {
   passThrough[scene] = []
   for (const t of testSites) {
     const SENT = { sentinel: true }
-    const fake$ = {
-      ui: { resolve: () => new Proxy({}, { get: (_, k) => String(k) }) },
-      mock: { state: JSON.parse(JSON.stringify(value)), set() {}, isWorking: false },
-    }
     try {
-      const r = await sites[t.component](fake$, { surface: t.surface, component: t.component, props: t.props }, async () => SENT)
+      const r = await drawMock(config, value, t, SENT)
       if (r === SENT) passThrough[scene].push(t.id)
     } catch (err) {
       todo(`場面「${scene}」の ${t.id}: モックのフックを Node で動かせなかった（${err.message}）。テストが落ちたら PASS_THROUGH を確かめる`)
@@ -481,15 +444,12 @@ if (viewOnly) {
 const kits = [usesCharts && 'charts', usesComponents && 'components'].filter(Boolean)
 if (kits.length) execFileSync(process.execPath, [join(root, 'scripts/port-kit.mjs'), modDir, ...kits], { stdio: 'inherit' })
 if (usesMockHelpers) {
-  const src = readFileSync(join(kit, 'mod-mock.js'), 'utf8')
-  const cw = src.match(/  function cellWidth\(str\) \{[\s\S]*?\n  \}/)
-  const rc = src.match(/    rasterCells\(columns, rows, fn\) \{[\s\S]*?\n    \},/)
-  if (!cw || !rc) { console.error('mod-mock.js から cellWidth / rasterCells を取り出せません'); process.exit(1) }
+  const { cellWidth, rasterCells } = helperSources()
   write(join(hooksDir, 'mock-helpers.ts'), `// @ts-nocheck
 // kit/mod-mock.js の ModMock.cellWidth / rasterCells を scripts/mock-to-mod.mjs で取り出したもの。
-export ${dedent(cw[0]).trim()}
+export ${dedent(cellWidth).trim()}
 
-export function ${dedent(rc[0]).trim().replace(/,$/, '')}
+export function ${dedent(`    ${rasterCells}`).trim()}
 `)
 }
 

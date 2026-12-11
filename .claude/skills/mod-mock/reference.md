@@ -1,6 +1,6 @@
-# モックで使える範囲（Claude Code 2.1.335 の型定義より）
+# モックで使える範囲
 
-`kit/mod-mock.js` はこの一覧どおりに検証する。ここにないものは検証パネルに ✗ か ⚠ で出る。
+要素・props・テーマキーは `kit/mod-spec.js`（型定義から `scripts/gen-kit-spec.mjs` で生成。先頭に Claude Code のバージョンがある）、型にない制約は `kit/mod-mock.js` で検証する。この一覧は読むためのまとめで、食い違ったら `mod-spec.js` が正しい。ここにないものは検証パネルに ✗ か ⚠ で出る。
 
 ## 要素 × サーフェス
 
@@ -44,7 +44,7 @@
 **Code**: `source` `language` `path` `startLine` `format`(source|diff) `wrap`(wrap|truncate-end)
 **Markdown**: `text` `dimColor` `onLinkPress` `pressableLinks`
 **Progress**: `label` `value` `max` `valueText` `color`
-**Client**: `key` `module` `props` `width` `height` `flexGrow`
+**Client**: `key` `module` `props` `width` `height` `flexGrow` `autoFocus`(true)
 **Svg**: `source`（`<svg` で始まる、131,072 文字まで） `alt`（必須） `width` `height`（**CSS ピクセル**。省くと SVG 自身の幅、高さは比率どおり） `isInteractive`
 
 - 既定では画像として描かれる。`isInteractive` を付けるとスクリプトなしの枠で描かれ、`:hover`・SMIL アニメーション・`<title>` のツールチップが効く（スクリプトと on〜 属性は常に取り除かれる）。

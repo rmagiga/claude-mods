@@ -93,9 +93,10 @@ claude plugin test mods/<mod-name>
 ./scripts/validate-all.ps1
 ```
 
+- `validate-all.ps1` は一致テスト（`node scripts/check-mock-tree.mjs <mod-name>` だけでも動く）も行う。全場面 × サーフェス × サイトで、モックと Mod の描画ツリーを比べる。違いが出たらモックを直して `--view` で反映する。`register.tsx` の `mock:sites` の印を消して表示を手で直した Mod は、ここで違いが出続ける。
 - validate の ✘（error）は 0 にする。`error TS…` の行は警告で、モックの型のない JS から来る（暗黙の any など）。動作には関係しないが、データの処理を書いた部分の警告は直す。
 - `LICENSE` / icon の指摘は plugin directory に出すときのもので、このリポジトリでは無視してよい。
-- `register.test.tsx` は全場面 × サーフェス × サイトで、ツリーがサーフェスに拒否されず、モックで描いていた組み合わせで本当に描いている（フックが飛ばされていない）ことを確かめる。落ちたら、メッセージの `… hook was skipped: <理由>` を読んでモックを直す。
+- `register.test.tsx` は描けることだけを見る（文字や色がモックと違っても通る。それは一致テストが見る）。全場面 × サーフェス × サイトで、ツリーがサーフェスに拒否されず、モックで描いていた組み合わせで本当に描いている（フックが飛ばされていない）ことを確かめる。落ちたら、メッセージの `… hook was skipped: <理由>` を読んでモックを直す。
 
 ### 7. 実機で確かめる
 

@@ -47,8 +47,8 @@
 | Pane | `title` `isFocused` `bodyColumns` `placement`（dock / inline / widget / full） `scroll` `view` `isPromptCovered?` `anchoredEdges?` |
 | AbovePrompt | `hasSurvey` `isCollapsed` `isWorking` `maxRows` `bodyColumns` `scroll` `view` |
 | BesidePrompt | `maxColumns` `floatRows` `floatColumns` `isWorking` `view` |
-| StatusLine | `text`（string か null） `isManaged` `isWorking`（ターミナルのみ） |
-| ToolUse | `tool` `input` `isRunning` `isErrored` `isInterrupted` `isExpanded?` `output?`（モックの `summary` / `result` はない） |
+| StatusLine | `text`（string か null） `isManaged` `isWorking` `maxRows` `columns`（ターミナルのみ） |
+| ToolUse | `tool_use_id` `tool` `input` `isRunning` `isErrored` `isInterrupted` `isExpanded?` `output?`（モックの `summary` / `result` はない） |
 | UserMessage | `text` `origin` `isExpanded` `task?` `from?` |
 | AssistantMessage | `text` `isFirstOfReply` `isSummary?` |
 | ContextMenu | `row?` `link?` `selection?` `code?`（アプリ版のみ） |

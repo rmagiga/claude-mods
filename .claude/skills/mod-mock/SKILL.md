@@ -45,7 +45,7 @@ Mod の表示を実装する前に、**本物の Mod と同じ書き方（`($, e
 ./scripts/new-mock.ps1 -Name <mod-name> -Description "説明"
 ```
 
-`mocks/<mod-name>/` に `index.html`（テンプレート）と `mod-mock.js` / `mod-mock.css`（キットのコピー）ができる。既存のモックに対して実行すると、キットだけ最新にする（`-Force` で作り直し）。
+`mocks/<mod-name>/` に `index.html`（テンプレート）と `mod-spec.js` / `mod-mock.js` / `mod-mock.css`（キットのコピー）ができる。既存のモックに対して実行すると、キットだけ最新にする（`-Force` で作り直し）。
 
 `mod-charts.js`（グラフ部品）と `mod-components.js`（表示部品）も一緒にコピーされる。
 
@@ -129,7 +129,7 @@ preview_start で name: "mocks"（.claude/launch.json）→ http://localhost:417
 
 ### 7. ユーザーに見せる
 
-ブラウザペインで開いたまま、何をどのサイトに置いたか・場面ごとの違い・残した △ と、モックで表現できなかったこと（下記）を短く伝える。共有したいと言われたら、`index.html`・`mod-mock.js`・`mod-mock.css` の 3 ファイルを Artifact として公開できる（`publish_files`）。
+ブラウザペインで開いたまま、何をどのサイトに置いたか・場面ごとの違い・残した △ と、モックで表現できなかったこと（下記）を短く伝える。共有したいと言われたら、`index.html` とキットの 5 ファイル（`mod-spec.js`・`mod-mock.js`・`mod-mock.css`・`mod-charts.js`・`mod-components.js`）を Artifact として公開できる（`publish_files`）。
 
 ### 8. 実装へ移す
 
@@ -190,4 +190,15 @@ preview_start で name: "mocks"（.claude/launch.json）→ http://localhost:417
 
 ## キットの更新
 
-キットの範囲（要素・props・サイト）は Claude Code 2.1.335 の型定義に合わせている。ビルドが変わったら、型定義（`mods/<mod>/.claude-plugin/types/claude-code/index.d.ts`）で `BoxProps` `TextProps` などを確認し、`kit/mod-mock.js` 先頭のテーブルと [reference.md](reference.md) を一緒に直す。直したら `./scripts/new-mock.ps1 -Name <既存>` で各モックのキットを更新する。
+要素・props・テーマキー・サイトの props の表は `kit/mod-spec.js` にあり、型定義から作る（手で直さない）。型定義は Mod を読み込むと `mods/<mod>/.claude-plugin/types/` に書き出される。
+
+```powershell
+node scripts/gen-kit-spec.mjs --check
+```
+
+違いが出たら（`validate-all.ps1` でも出る）:
+
+1. `node scripts/gen-kit-spec.mjs` で作り直す。変わった項目が一覧で出る。
+2. 増えた props や要素の描き方・型にない制約（説明文だけに書かれているもの）を `kit/mod-mock.js` に足し、[reference.md](reference.md) を直す。
+3. `./scripts/new-mock.ps1 -Name <既存>` で各モックのキットを新しくする。
+4. `node scripts/check-mock-tree.mjs --examples` で見本の一致を確かめる。エンジンのツリーの書き換え方が変わって落ちたら、`scripts/lib/tree.mjs` の規則を直す。
