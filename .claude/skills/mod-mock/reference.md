@@ -71,7 +71,7 @@
 | BesidePrompt | ✓ | フルスクリーンのみ | — | Box / Text / Client のみ（ターミナル版は Image も）、hover 不可 |
 | StatusLine | – | ✓ | `text` | — |
 | Placed | – | ✓ | — | — |
-| ContextMenu | ✓ | – | `row` | Button / Link を返す |
+| ContextMenu | ✓ | – | `row` | Button / Link を返す。2 つ以上は `Box flexDirection="column"` にまとめる（配列はエンジンが拒否する） |
 | ToolUse | ✓ | ✓ | `tool` `summary` `result`（モックの標準行） | `await next(e)` を含める |
 | UserMessage / AssistantMessage | ✓ | ✓ | `isExpanded` `text` | isExpanded のときは `next(e)` に戻す |
 | Spinner | ✓ | ✓ | — | 「処理中」をオンにすると出る |

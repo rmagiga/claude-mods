@@ -36,7 +36,7 @@
     BesidePrompt: { desktop: true, terminal: 'fullscreen', note: 'プロンプトの右。Box / Text / Client のみ（ターミナルは Image も）、hover 不可' },
     StatusLine: { desktop: false, terminal: true, note: 'プロンプト下のステータス行（e.props.text）' },
     Placed: { desktop: false, terminal: true, note: '$.ui.place({ id }) でトランスクリプト末尾に残す行' },
-    ContextMenu: { desktop: true, terminal: false, note: '右クリックメニュー。Button / Link を返す' },
+    ContextMenu: { desktop: true, terminal: false, note: '右クリックメニュー。Button / Link を返す（2 つ以上は Box にまとめる。配列は不可）' },
     ToolUse: { desktop: true, terminal: true, note: 'ツール行。await next(e) を含めて元の行を残す' },
     UserMessage: { desktop: true, terminal: true, note: 'ユーザーの行' },
     AssistantMessage: { desktop: true, terminal: true, note: 'アシスタントの行' },
@@ -1452,9 +1452,11 @@
         for (const t of ['コピー', 'ここから分岐']) menu.appendChild(el('div', 'mm-d-menu-item', t))
         menu.appendChild(el('div', 'mm-d-menu-sep'))
         const ctxCheck = makeCtx(Object.assign({ site: 'ContextMenu' }, base)); ctxCheck.issues = issues
-        const list = [].concat(res.tree).flat(Infinity).filter(Boolean)
-        if (list.some(n => !(n && n.__next === NEXT) && !(n && n.$$ === ELEMENT && n.type && ['Button', 'Link'].includes(n.type.name)))) issue(ctxCheck, 'skip', 'ContextMenu が返せるのは Button / Link（の配列）だけ')
-        this.renderTreeInto(menu, res, Object.assign({ site: 'ContextMenu', siteElements: ['Button', 'Link', 'Text'] }, base), issues)
+        // 返せるのは next(e)・Button・Link と、それを入れた Box。配列はエンジンが「ツリーの要素ではない」と拒否する
+        const isRow = n => !n || (Array.isArray(n) ? n.every(isRow) : n.__next === NEXT || (n.$$ === ELEMENT && !!n.type && (['Button', 'Link'].includes(n.type.name) || (n.type.name === 'Box' && [].concat((n.props && n.props.children) || n.children || []).every(isRow)))))
+        if (Array.isArray(res.tree)) issue(ctxCheck, 'skip', 'ContextMenu は配列を返せない。Button / Link を Box（flexDirection: "column"）にまとめる')
+        else if (!isRow(res.tree)) issue(ctxCheck, 'skip', 'ContextMenu に置けるのは Button / Link と、それを入れた Box だけ')
+        this.renderTreeInto(menu, res, Object.assign({ site: 'ContextMenu', siteElements: ['Box', 'Button', 'Link', 'Text'] }, base), issues)
         transcript.appendChild(menu)
       }
 
