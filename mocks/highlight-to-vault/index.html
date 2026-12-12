@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>highlight-to-vault モック</title>
+<link rel="stylesheet" href="mod-mock.css">
+</head>
+<body>
+<div id="mod-mock"></div>
+<script src="mod-charts.js"></script>
+<script src="mod-components.js"></script>
+<script src="mod-spec.js"></script>
+<script src="mod-mock.js"></script>
+<script>
+/*
+ * highlight-to-vault のモック。選択した文章を、タグ・日付・プロジェクト名・関連ファイル付きの Markdown にして Vault に保存する。
+ *
+ * - アプリ版: 文章を選択して右クリック（ContextMenu）→ すぐ保存 / 整えて保存（Pane）
+ * - ターミナル版: 右クリックメニューがないので、選択してから /vault で Pane を開く
+ */
+const SELECTION = '$.session.load による巻き戻しはターミナル版だけで使える。アプリ版で分岐を切り替える Mod は作れない。'
+// 最初の 1 件に付けるタグ。2 件目からは前に使ったタグを使う
+const FIRST_TAGS = ['claude-code']
+const lastTags = recent => recent[0]?.tags ?? FIRST_TAGS
+const suggestedOf = (recent, tags) => [...new Set([...FIRST_TAGS, ...recent.flatMap(r => r.tags), ...tags])].slice(0, 8)
+
+// 選択の最初の行を、見出しの記号を落としてタイトルにする
+const titleOf = body => (body.split(/\r?\n/).find(line => line.trim()) ?? '').replace(/^[\s#>*\-`]+/, '').trim().slice(0, 40) || 'メモ'
+const VAULT = 'D:/Obsidian/Knowledge'
+const RECENT = [
+  { title: '10秒の上限に $ 呼び出しの時間は含まれない', tags: ['mod'], date: '12-11', project: 'claude-mods' },
+  { title: 'ターミナル版の Svg は空の Box になる', tags: ['mod', 'ハマりどころ'], date: '12-09', project: 'claude-mods' },
+  { title: 'WAL モードはネットワークドライブで使わない', tags: ['sqlite'], date: '12-05', project: 'inventory-api' },
+]
+const DRAFT = {
+  title: '巻き戻しはターミナル版だけ',
+  body: SELECTION,
+  tags: ['mod', '設計判断'],
+  files: ['docs/rich-display.md'],
+  date: '2026-12-12',
+  project: 'claude-mods',
+}
+
+const markdownOf = d => [
+  '---',
+  `date: ${d.date}`,
+  `project: ${JSON.stringify(d.project)}`,
+  `tags: [${d.tags.join(', ')}]`,
+  `files: [${d.files.map(f => JSON.stringify(f)).join(', ')}]`,
+  '---',
+  `# ${d.title}`,
+  '',
+  ...d.body.split(/\r?\n/).map(line => `> ${line}`),
+  '',
+].join('\n')
+
+// Windows と Obsidian でファイル名に使えない文字を落とす
+const slugOf = title => title.replace(/[\\/:*?"<>|#^\[\]\u0000-\u001f]/g, '').trim().slice(0, 60).replace(/[. ]+$/, '') || 'メモ'
+
+const fileNameOf = (d, n = 1) => `${d.date}-${slugOf(d.title)}${n > 1 ? `-${n}` : ''}.md`
+
+// $ はフックの中でしか使えないので、外の関数は「次の状態」を返すだけにする
+const saved = (draft, recent, fileName = fileNameOf(draft)) => ({
+  selection: null,
+  draft: null,
+  error: null,
+  recent: [{ title: draft.title, tags: draft.tags, date: draft.date.slice(5), project: draft.project }, ...recent].slice(0, 20),
+  toast: `Vault に保存しました: ${fileName}`,
+})
+
+const toggled = (draft, tag) => ({
+  ...draft,
+  tags: draft.tags.includes(tag) ? draft.tags.filter(t => t !== tag) : [...draft.tags, tag],
+})
+
+const base = { selection: null, draft: null, recent: RECENT, vault: VAULT, error: null, toast: null }
+
+ModMock.mount({
+  name: 'highlight-to-vault',
+  title: 'highlight-to-vault',
+  description: '選択した文章を、タグと関連ファイル付きの Markdown にして Vault に保存する',
+
+  scenarios: {
+    '選択中（右クリック）': { ...base, selection: SELECTION },
+    '整えて保存': { ...base, draft: DRAFT },
+    '保存した一覧': base,
+    '保存に失敗': { ...base, draft: DRAFT, error: 'D:/Obsidian/Knowledge に書き込めません（書き込みが許可されていません）' },
+    'Vault 未設定': { ...base, vault: null, recent: [] },
+    '空': { ...base, recent: [] },
+  },
+
+  pane: { id: 'highlight-to-vault', title: 'Vault' },
+
+  toasts: s => (s.toast ? [s.toast] : []),
+
+  transcript: {
+    user: '会話を分岐して巻き戻す Mod は作れる？',
+    assistant: SELECTION,
+    tool: { name: 'Read', summary: 'docs/rich-display.md', result: '280 行' },
+  },
+
+  sites: {
+    ContextMenu: async ($, e, next) => {
+      const { Box, Button, Text } = $.ui.resolve(e)
+      const s = $.mock.state
+      // 実機は e.props.selection.text。キットは selection を渡さないので、場面の状態で代える
+      const selected = e.props.selection?.text ?? s.selection
+      if (!selected) return next(e)
+      const draft = { ...DRAFT, body: selected, title: titleOf(selected), tags: lastTags(s.recent) }
+      // ContextMenu は配列を返せない（エンジンが拒否する）ので、縦の Box にまとめる
+      return h(Box, { flexDirection: 'column' },
+        // 保存先が未設定のときは、設定画面へ進む「整えて保存」だけを出す
+        !s.vault ? null : h(Button, { key: 'quick', onPress: () => $.mock.set(saved(draft, $.mock.state.recent)) },
+          'Vault にすぐ保存', h(Text, { dimColor: true }, draft.tags.length ? `タグ: ${draft.tags.join(', ')}` : 'タグなし')),
+        h(Button, { key: 'edit', onPress: () => $.mock.set({ draft, selection: null }) },
+          'Vault に整えて保存…', h(Text, { dimColor: true }, 'タイトルとタグを直す')),
+      )
+    },
+
+    Pane: async ($, e, next) => {
+      const { Box, Text, Button, Input, Code } = $.ui.resolve(e)
+      const s = $.mock.state
+      const d = s.draft
+      const isTerminal = e.surface === 'terminal'
+      const how = isTerminal ? '文章を選択して /vault（全画面表示のみ）' : '文章を選択して右クリック → Vault に保存'
+
+      if (e.props.placement === 'widget') {
+        return h(Box, { flexDirection: 'column' },
+          h(Text, { bold: true, color: s.error ? 'error' : undefined }, s.error ? '✗ 保存に失敗' : d ? '● 保存待ち 1 件' : `保存 ${s.recent.length} 件`),
+          h(Text, { dimColor: true, wrap: 'truncate-end' }, d ? d.title : s.recent[0]?.title ?? 'まだありません'),
+        )
+      }
+
+      if (!s.vault) {
+        return h(Box, { flexDirection: 'column', gap: 1 },
+          h(Text, { color: 'warning', bold: true }, '△ 保存先が未設定です'),
+          h(Text, { dimColor: true }, 'Obsidian の Vault か、Markdown を置くフォルダの絶対パスを入れてください'),
+          s.error ? h(Text, { color: 'error' }, `✗ ${s.error}`) : null,
+          h(Input, { key: 'vault', label: '保存先', placeholder: VAULT, submitLabel: '設定', onSubmit: v => $.mock.set({ vault: v || VAULT }) }),
+        )
+      }
+
+      if (d) {
+        const tags = suggestedOf(s.recent, d.tags)
+        return h(Box, { flexDirection: 'column', gap: 1 },
+          s.error ? h(Box, { borderStyle: 'round', borderColor: 'error', paddingX: 1, flexDirection: 'column' },
+            h(Text, { color: 'error', bold: true }, '✗ 保存に失敗しました'),
+            h(Text, { dimColor: true }, s.error)) : null,
+          h(Input, { key: 'title', label: 'タイトル', value: d.title, onInput: v => $.mock.set({ draft: { ...$.mock.state.draft, title: v } }), onSubmit: () => $.mock.set(saved($.mock.state.draft, $.mock.state.recent)) }),
+          h(Box, { gap: 1, flexWrap: 'wrap' },
+            ...tags.map(t => h(Button, { key: `tag-${t}`, variant: d.tags.includes(t) ? 'primary' : undefined, dimColor: !d.tags.includes(t), onPress: () => $.mock.set({ draft: toggled($.mock.state.draft, t) }) }, `${d.tags.includes(t) ? '✓ ' : ''}${t}`))),
+          h(Input, { key: 'newtag', label: 'タグを追加', placeholder: '例: sqlite', submitLabel: '追加', onSubmit: v => v && $.mock.set({ draft: toggled($.mock.state.draft, v) }) }),
+          h(Code, { source: markdownOf(d), language: 'markdown' }),
+          h(Text, { dimColor: true, wrap: 'truncate-middle' }, `${s.vault}/${fileNameOf(d)}`),
+          h(Box, { gap: 1, justifyContent: 'flex-end' },
+            h(Button, { key: 'cancel', role: 'dismiss', dimColor: true, onPress: () => $.mock.set({ draft: null, error: null }) }, 'やめる'),
+            h(Button, { key: 'save', hotkey: 's', variant: 'primary', onPress: () => $.mock.set(saved($.mock.state.draft, $.mock.state.recent)) }, s.error ? 'もう一度保存' : '保存')),
+        )
+      }
+
+      return h(Box, { flexDirection: 'column', gap: 1 },
+        h(Text, { dimColor: true, wrap: 'truncate-middle' }, `保存先: ${s.vault}`),
+        s.recent.length === 0
+          ? h(Box, { flexDirection: 'column' },
+              h(Text, { bold: true }, 'まだ保存したメモはありません'),
+              h(Text, { dimColor: true }, how))
+          : h(Box, { flexDirection: 'column', gap: 1 },
+              h(Text, { bold: true }, `最近の保存 ${s.recent.length} 件`),
+              ...s.recent.slice(0, 5).map((r, i) => h(Box, { key: `r${i}`, flexDirection: 'column' },
+                h(Text, { wrap: 'truncate-end' }, r.title),
+                h(Text, { dimColor: true, wrap: 'truncate-end' }, `${r.date} · ${r.project} · ${r.tags.map(t => '#' + t).join(' ')}`))),
+              h(Text, { dimColor: true }, how)),
+      )
+    },
+  },
+})
+</script>
+</body>
+</html>
