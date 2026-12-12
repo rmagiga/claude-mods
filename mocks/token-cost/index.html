@@ -20,7 +20,7 @@
  * ペースとキャッシュの詳しい内容、他の項目（コンテキスト・ターン・エージェント・API換算額）は右ペインで見る。
  *
  * 帯（AbovePrompt）: 1 行。5時間枠（R1）・リセットまで（R4）・7日枠（R2）・ペース予測（R5）・キャッシュ切れまで（P2）。
- *   しきい値で色が変わる（R6）。右端の「詳しく ›」（d キー）で右ペインを開く
+ *   しきい値で色が変わる（R6）。右端の「詳細 ›」（d キー）で右ペインを開く
  * Pane: タブで 上限（ペースの棒・グラフ）/ キャッシュ / コンテキスト / ターン / エージェント / 換算額。widget はひと目で分かる要約だけ
  * トースト: 5時間枠 80%・90%、7日枠 70%、キャッシュ切れ 30 秒前
  *
@@ -286,7 +286,7 @@ ModMock.mount({
           desk
             ? pieBox('bx', { source: ctxPieSvg(x.tokens, x.compactAt, near, tip), alt: tip.replace(/\n/g, '。'), width: 16, height: 16, isInteractive: true })
             : h(Text, { key: 'bx', color: near ? 'warning' : undefined }, ModCharts.text.pie(x.tokens / x.compactAt)),
-          h(Text, { key: 'ca', color: near ? 'warning' : undefined, bold: near, tabular: true }, near ? 'まもなく要約' : `あと${100 - used}%で要約`),
+          h(Text, { key: 'ca', color: near ? 'warning' : undefined, bold: near, tabular: true }, near ? 'まもなく要約' : `残${100 - used}%`),
         ])
       }
       if (s.five) {
@@ -301,29 +301,29 @@ ModMock.mount({
           h(Text, { key: 'r5', dimColor: true, tabular: true }, `残り${fmtDur(s.five.resetsIn)}`),
         ])
       }
-      // 7日枠: 使用率と、上限に届く日時（届くときだけ）かリセット日時のどちらか一方。
-      // 警告のときに両方出すと帯が 1 行に収まらないので、リセット日時は右ペインで見る。
+      // 7日枠: 使用率、上限に届く日時（届くときだけ。△）、リセット日時。
+      // 上限に届くときは、リセット日時を「↺土9時」に縮めて帯を 1 行に収める。
       // リセットは曜日と時刻だけ（7日枠は最長 7 日先なので曜日で足りる）
       if (s.week) {
         const wp = weekPaceOf(s.week)
         const lv0 = level(s.week.pct, WEEK_TH)
         const lv = lv0 === 'success' && wp.willHit ? 'warning' : lv0
         const g = [h(Text, { key: 'l7', dimColor: lv === 'success' }, '7d'), h(Text, { key: 'p7', color: lv === 'success' ? undefined : lv, dimColor: lv === 'success', bold: lv !== 'success', tabular: true }, `${s.week.pct}%`)]
-        if (wp.willHit) g.push(h(Text, { key: 'e7', color: lv, bold: true, tabular: true }, desk ? `${s.week.hitAtShort}に上限` : `上限${s.week.hitAtShort}`))
-        else g.push(h(Text, { key: 'r7', dimColor: true, tabular: true }, desk ? `· ${shortReset(s.week.resetAt)}リセット` : `${shortReset(s.week.resetAt)}↺`))
+        if (wp.willHit) g.push(h(Text, { key: 'e7', color: lv, bold: true, tabular: true }, `△${s.week.hitAtShort}`), h(Text, { key: 'r7', dimColor: true, tabular: true }, `↺${shortReset(s.week.resetAt)}`))
+        else g.push(h(Text, { key: 'r7', dimColor: true, tabular: true }, desk ? `· ${shortReset(s.week.resetAt)}リセット` : `↺${shortReset(s.week.resetAt)}`))
         groups.push(g)
       }
       if (s.cache) {
         const c = s.cache
         groups.push([c.warm
-          ? h(Text, { key: 'cc', color: c.leftSec <= 60 ? 'warning' : undefined, dimColor: c.leftSec > 60, bold: c.leftSec <= 60, tabular: true }, desk ? `⏱ キャッシュ ${fmtSec(c.leftSec)}` : `⏱${fmtSec(c.leftSec)}`)
-          : h(Text, { key: 'cc', dimColor: true }, desk ? '○ キャッシュ切れ' : '○切れ')])
+          ? h(Text, { key: 'cc', color: c.leftSec <= 60 ? 'warning' : undefined, dimColor: c.leftSec > 60, bold: c.leftSec <= 60, tabular: true }, desk ? `⏱ Cache ${fmtSec(c.leftSec)}` : `⏱${fmtSec(c.leftSec)}`)
+          : h(Text, { key: 'cc', dimColor: true }, desk ? '○ Cache切れ' : '○切れ')])
       }
       // 項目ごとの Box は縮めない（中の文字が折り返さない）。入りきらないときは右端の項目から切れる
       const top = groups.map((g, i) => h(Box, { key: `g${i}`, flexShrink: 0, gap: 1, alignItems: 'center' }, ...(i ? [sep(`s${i}`), ...g] : g)))
-      // 「詳しく ›」: 右ペインを「上限」タブで開く（モックの $.ui.open は何もしない。ペインは常に描いている）
-      const more = h(Button, { key: 'more', plain: true, hotkey: 'd', dimColor: true, onPress: () => { $.mock.set({ tab: 'limits' }); $.ui.open({ id: 'token-cost', title: '使用状況' }) } }, '詳しく ›')
-      // 帯は必ず 1 行: 項目の側だけを縮めて（はみ出した分は切る）、「詳しく ›」は縮めず折り返させない
+      // 「詳細 ›」: 右ペインを「上限」タブで開く（モックの $.ui.open は何もしない。ペインは常に描いている）
+      const more = h(Button, { key: 'more', plain: true, hotkey: 'd', dimColor: true, onPress: () => { $.mock.set({ tab: 'limits' }); $.ui.open({ id: 'token-cost', title: '使用状況' }) } }, '詳細 ›')
+      // 帯は必ず 1 行: 項目の側だけを縮めて（はみ出した分は切る）、「詳細 ›」は縮めず折り返させない
       return h(Box, { flexWrap: 'nowrap', gap: 1, alignItems: 'center' },
         h(Box, { key: 'items', flexWrap: 'nowrap', gap: 1, alignItems: 'center', flexGrow: 1, flexShrink: 1, minWidth: 0, overflow: 'hidden' }, ...top),
         h(Box, { key: 'm', flexShrink: 0 }, more))
