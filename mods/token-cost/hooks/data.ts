@@ -142,6 +142,25 @@ function weekFrom(pct: number, resetMs: number, now: number, daily: Daily): Week
     const prev = (before ? daily[before] : undefined) ?? 0
     values.push(Math.round(value >= prev ? value - prev : value))
   }
+  // ペース（%/日）: 枠の始まりからの平均。始まって 6 時間までは値が暴れるので 0（予測しない）
+  const startMs = resetMs - 7 * DAY
+  const elapsedDays = Math.max(0, (now - startMs) / DAY)
+  const rate = elapsedDays >= 0.25 ? pct / elapsedDays : 0
+  const etaMs = rate > 0 ? ((100 - pct) / rate) * DAY : Infinity
+  const hit = pct < 100 && etaMs < left ? new Date(now + etaMs) : null
+
+  // 推移: 枠の日の境目ごとの使用率。日別の記録はその日の最後の値なので、境目の前の日の記録を使う。
+  // 前の枠の記録が混ざらないよう、今の値を超えず、前の境目の値を下回らないようにする
+  const history: number[] = []
+  for (let k = 0; startMs + k * DAY < now; k++) {
+    if (k === 0) { history.push(0); continue }
+    const before = Object.keys(daily).filter(key => key >= dateKey(startMs) && key < dateKey(startMs + k * DAY)).sort().pop()
+    const prev = history[history.length - 1] ?? 0
+    const value = before !== undefined ? (daily[before] ?? prev) : prev
+    history.push(Math.round(Math.max(prev, Math.min(value, pct))))
+  }
+  history.push(Math.round(pct))
+
   return {
     pct: Math.round(pct),
     resetAt: `${reset.getMonth() + 1}/${reset.getDate()}(${WEEKDAY[reset.getDay()]}) ${reset.getHours()}:${pad2(reset.getMinutes())}`,
@@ -149,6 +168,11 @@ function weekFrom(pct: number, resetMs: number, now: number, daily: Daily): Week
     daysLeft: Math.max(left / DAY, 1 / 24),
     daily: values,
     days,
+    rate: Math.round(rate),
+    hitAt: hit ? `${hit.getMonth() + 1}/${hit.getDate()}(${WEEKDAY[hit.getDay()]}) ${hit.getHours()}時` : null,
+    hitAtShort: hit ? `${WEEKDAY[hit.getDay()]}${hit.getHours()}時` : null,
+    history,
+    axis: Array.from({ length: 8 }, (_, k) => WEEKDAY[new Date(startMs + k * DAY).getDay()] ?? ''),
   }
 }
 

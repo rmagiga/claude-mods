@@ -1,7 +1,18 @@
 // mocks/token-cost/index.html から scripts/mock-to-mod.mjs で生成し、名前の付いた型に分けた。
 // State の形を変えたら register.tsx の modState の shape を上げる。
 export type Five = { pct: number; start: string; resetAt: string; resetsIn: number; rate: number; turnDelta: number; history: number[] }
-export type Week = { pct: number; resetAt: string; resetsInText: string; daysLeft: number; daily: number[]; days: string[] }
+export type Week = {
+  pct: number; resetAt: string; resetsInText: string; daysLeft: number; daily: number[]; days: string[]
+  /** ペース（%/日）。枠の始まりからの平均。 */
+  rate: number
+  /** このペースだとリセット前に上限に届く日時（12/11(木) 18時 / 木18時）。届かなければ null。 */
+  hitAt: string | null
+  hitAtShort: string | null
+  /** 枠の始まりから 1 日ごとの使用率と、最後に今の値。 */
+  history: number[]
+  /** 枠の日の境目の曜日（8 個）。 */
+  axis: string[]
+}
 export type CacheMiss = { at: string; cause: string; tokens: number }
 export type Cache = { warm: boolean; leftSec: number; ttl: string; hit: number; recache: number; read: number; write: number; uncached: number; miss: string[]; misses: CacheMiss[] }
 export type Part = { label: string; value: number }

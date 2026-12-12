@@ -79,6 +79,8 @@ Mod の `name` はフォルダ名と同じにします（小文字・数字・�
    claude plugin test mods/my-mod
    ```
 
+   `validate-all.ps1` は、モックと Mod が同じものを描くか（一致テスト）も確かめます。「違いが … 件」と出たら、モックを直して `--view` で反映します。比べるのは描画ツリーまでなので、見た目とボタンを押したあとの動きは次の手順で確かめます。
+
 5. **実機で確かめる**: アプリ版で確かめてから、ターミナル版で幅や表示を確かめます。確かめる項目は各 Mod の README に書きます。
 
 ## スクリプト
@@ -90,7 +92,9 @@ Mod の `name` はフォルダ名と同じにします（小文字・数字・�
 | `scripts/mock-to-mod.mjs` | モックから `mods/<name>/` を作り、`marketplace.json` に登録する。`--view` で表示だけを作り直す |
 | `scripts/port-kit.mjs` | モックのキット（グラフ・部品）を Mod の `hooks/charts.ts`・`components.ts` に移す（`mock-to-mod.mjs` から呼ばれる） |
 | `scripts/new-mod.ps1` | Mod の雛形を `mods/<name>/` に作り、`marketplace.json` に登録する |
-| `scripts/validate-all.ps1` | 全 Mod を `claude plugin validate` で検証する |
+| `scripts/check-mock-tree.mjs` | モックと、それから作った Mod が同じツリーを描くか確かめる。`--examples` でキットの見本を変換して確かめる |
+| `scripts/gen-kit-spec.mjs` | 型定義からキットの検証用の表（`kit/mod-spec.js`）を作る。`--check` で手元の型定義と照らし合わせる |
+| `scripts/validate-all.ps1` | 全 Mod を `claude plugin validate` で検証し、上の 2 つの確認とスクリプトの単体テストも行う |
 
 ## ドキュメント
 
