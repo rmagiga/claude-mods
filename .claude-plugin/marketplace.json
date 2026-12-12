@@ -13,6 +13,11 @@
       "name": "token-cost",
       "source": "./mods/token-cost",
       "description": "サブスクリプションの使用上限・ペース・キャッシュを、プロンプト上の帯と右ペインの詳細で表示する"
+    },
+    {
+      "name": "highlight-to-vault",
+      "source": "./mods/highlight-to-vault",
+      "description": "選択した文章を、タグと関連ファイル付きの Markdown にして Vault に保存する"
     }
   ]
 }

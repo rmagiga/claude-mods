@@ -1,0 +1,6 @@
+{
+  "name": "highlight-to-vault",
+  "version": "0.1.0",
+  "description": "選択した文章を、タグと関連ファイル付きの Markdown にして Vault に保存する",
+  "types": "./types/index.d.ts"
+}

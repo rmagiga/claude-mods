@@ -99,7 +99,7 @@ Web（HTML / CSS）でよく使うリッチな表現（カード、バッジ、�
 | タブ | ○ | 上と同じ。または `$.ui.open` を複数開くと Pane がアプリのタブとして並ぶ | ✓ | ✓ |
 | アコーディオン・details | ○ | `▸ / ▾` 付きの Button で開閉を `$.state` に持つ | ✓ | ✓ |
 | ドロップダウンメニュー | ○ | Button で開閉を切り替え、`position="absolute"` の Box にメニューの Button を並べる | ✓ | ✓ |
-| 右クリックメニュー | ◎ | `ContextMenu` サイトで Button / Link を返す | ✓ | – |
+| 右クリックメニュー | ◎ | `ContextMenu` サイトで Button / Link を返す（2 つ以上は Box にまとめる。配列は拒否される） | ✓ | – |
 | ツールチップ・ホバーカード | ○ | `key` 付きの Box の中に `display="none"` + `hover={{ display: 'flex' }}` の absolute Box。Svg なら `isInteractive` で `<title>` | ✓ | △（フルスクリーンのみポインタが届く） |
 | ホバーで色が変わる | ○ | Box / Text / Button の `hover`（色・背景・枠・太字など） | ✓ | △ |
 | スライダー・つまみ | △ | `Client` の中で `onPointer`（down / move / up）を受けて描く。手軽にするなら − / ＋ の Button | ✓（Client） | ✓（Client） |

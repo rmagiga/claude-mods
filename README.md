@@ -7,6 +7,7 @@ Claude Code の見た目や動きを変える Mod 集です。デスクトップ
 | Mod | 内容 | アプリ版 | ターミナル版 |
 | --- | --- | :-: | :-: |
 | [bash-fail-status](mods/bash-fail-status/README.md) | Bash コマンドが失敗したら、そのコマンドをステータス行に表示する（新しい Mod の雛形を兼ねたサンプル） | ✓ | ✓ |
+| [highlight-to-vault](mods/highlight-to-vault/README.md) | 選択した文章を、タグと関連ファイル付きの Markdown にして Obsidian などのフォルダに保存する | ✓ | ✓（`/vault`） |
 | [token-cost](mods/token-cost/README.md) | サブスクリプションの使用上限・ペース・キャッシュ・コンテキストを、プロンプト上の帯と右ペインで表示する | ✓ | ✓ |
 
 ## インストール
