@@ -1,9 +1,9 @@
-// scripts/gen-kit-spec.mjs で Claude Code 2.1.336 の型定義から生成。手で直さない。
+// scripts/gen-kit-spec.mjs で Claude Code 2.1.345 の型定義から生成。手で直さない。
 // 型定義に書かれていないこと（どのサーフェスに描かれるか、説明文だけの制約など）は mod-mock.js にある。
 window.ModSpec = {
-  version: "2.1.336",
+  version: "2.1.345",
   elements: {
-    desktop: ["Box","Text","Button","Input","Select","Svg","Link","Code","Markdown","Progress","Client","Shader"],
+    desktop: ["Box","Text","Button","Input","Select","Svg","Link","Code","Markdown","Progress","Client","Shader","Image"],
     terminal: ["Box","Text","Button","Input","Select","Link","Code","Markdown","Progress","Client","Raster","Image"],
   },
   props: {
@@ -50,6 +50,7 @@ window.ModSpec = {
       backgroundColor: "color",
       overflow: {"enum":["visible","hidden"]},
       overflowX: {"enum":["visible","scroll"]},
+      overflowY: {"enum":["scroll"]},
       display: {"enum":["flex","none"]},
       mono: "bool",
       blur: "num",
@@ -150,18 +151,18 @@ window.ModSpec = {
       module: "str",
       values: "any",
     },
-    Raster: {
-      key: "str",
-      columns: "num",
-      rows: "num",
-      cells: "str",
-    },
     Image: {
       key: "str",
       source: "any",
       columns: "num",
       rows: "num",
       alt: "str",
+    },
+    Raster: {
+      key: "str",
+      columns: "num",
+      rows: "num",
+      cells: "str",
     },
   },
   required: {
@@ -177,8 +178,8 @@ window.ModSpec = {
     Progress: ["label"],
     Client: ["key","module"],
     Shader: ["module"],
-    Raster: ["key","columns","rows","cells"],
     Image: ["source","columns","rows","alt"],
+    Raster: ["key","columns","rows","cells"],
   },
   hover: {
     Box: {
@@ -222,7 +223,7 @@ window.ModSpec = {
     InfoNotice: {"required":["text","command"],"optional":["onScreen"]},
     Welcome: {"required":["version","model","plan","cwd","agent","isLive"],"optional":[]},
     SessionMode: {"required":["modes"],"optional":[]},
-    PromptHint: {"required":["isDraft","isWorking","hint"],"optional":["tail"]},
+    PromptHint: {"required":["isDraft","isWorking","hint"],"optional":["isShellMode","tail"]},
     StatusLine: {"required":["text","isManaged","isWorking","maxRows","columns"],"optional":[]},
     Placeholder: {"required":["text","sessionId","file"],"optional":[]},
     AbovePrompt: {"required":["hasSurvey","isCollapsed","isWorking","maxRows","bodyColumns","scroll","view"],"optional":[]},

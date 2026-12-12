@@ -22,7 +22,7 @@ Mod の表示を実装する前に、**本物の Mod と同じ書き方（`($, e
 作業前に次を読む（CLAUDE.md のルール）。
 - `docs/rich-display.md`: 要素・サイト・テーマ・落とし穴
 - `docs/popular-mods-design.md`: デザインの原則
-- このスキルの [reference.md](reference.md): モックで使える要素・props・サイトの一覧（型定義 2.1.335 由来）
+- このスキルの [reference.md](reference.md): モックで使える要素・props・サイトの一覧（Claude Code のバージョンは `kit/mod-spec.js` の先頭）
 
 ### 2. 要件を描画サイトに割り当てる
 
@@ -184,7 +184,7 @@ preview_start で name: "mocks"（.claude/launch.json）→ http://localhost:417
 - `$.theme.set` のうち colors（約 100 色）・backdrop・sound。会話行の `style` と `overrideColorScheme` は模擬できる（上の「テーマの style」）。アプリ版の色味だけ近づけたいときは `desktopPalette: { dark: { bg, surface, text, muted, accent, border }, light: {...} }` で外枠の色を変えられるが、本物のテーマとは別物。
 - アニメーションの実際の速さ（`$.clock.every`、`$.ui.blit`、invalidate の頻度制限）。モックは静止画の場面で表す。
 - `Client` モジュールの実際の動作（`ModMock.clients` で静止した中身を描くだけ）。
-- `Image`（ターミナルの画像）は alt の箱で表す。
+- `Image` は、アプリ版では png / rgba を画像で、ターミナル版では alt の箱で表す。
 - 実際のテーマキーの色はユーザーのテーマで変わる。モックの色は近似。
 - 帯の行数上限・スクロール、AskUserQuestion / Ask への付け足しなど、エンジン側の細かい制限。
 

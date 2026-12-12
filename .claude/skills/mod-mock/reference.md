@@ -18,13 +18,15 @@
 | Client | ✓ | ✓ | なし | `key` `module` |
 | Svg | ✓ | – | なし | `source` `alt` |
 | Raster | – | ✓ | なし | `key` `columns` `rows` `cells` |
-| Image | – | ✓ | なし | `source` `columns` `rows` `alt` |
+| Image | ✓ | ✓ | なし | `source` `columns` `rows` `alt` |
 
 （Shader は Backdrop 専用なのでモックでは扱わない。vscode / mobile もモックでは扱わない）
 
 ## props
 
-**Box**（`mono`: アプリ版で中身ごと等幅のセルに乗せる。文字で描くグラフ・アートに。`overflowX="scroll"`: 1 行 1 `Text` の表・グラフを横にまとめてスクロール。ターミナルは各行を端で切る）: `key` `hover` `position`(relative|absolute) `top` `left` `right` `bottom` `anchor`(above) `flexDirection`(row|column|row-reverse|column-reverse) `flexGrow` `flexShrink` `flexWrap`(nowrap|wrap|wrap-reverse) `alignItems`(flex-start|center|flex-end|stretch) `alignSelf`(flex-start|center|flex-end|auto) `justifyContent`(flex-start|center|flex-end|space-between|space-around|space-evenly) `gap` `columnGap` `rowGap` `width` `height` `minWidth` `minHeight` `margin*` `padding*`（X / Y / Top / Bottom / Left / Right） `borderStyle` `borderColor` `borderDimColor` `backgroundColor` `overflow`(visible|hidden) `overflowX`(visible|scroll) `display`(flex|none) `mono` `blur`
+**Box**（`mono`: アプリ版で中身ごと等幅のセルに乗せる。文字で描くグラフ・アートに。`overflowX="scroll"`: 1 行 1 `Text` の表・グラフを横にまとめてスクロール。ターミナルは各行を端で切る）: `key` `hover` `position`(relative|absolute) `top` `left` `right` `bottom` `anchor`(above) `flexDirection`(row|column|row-reverse|column-reverse) `flexGrow` `flexShrink` `flexWrap`(nowrap|wrap|wrap-reverse) `alignItems`(flex-start|center|flex-end|stretch) `alignSelf`(flex-start|center|flex-end|auto) `justifyContent`(flex-start|center|flex-end|space-between|space-around|space-evenly) `gap` `columnGap` `rowGap` `width` `height` `minWidth` `minHeight` `margin*` `padding*`（X / Y / Top / Bottom / Left / Right） `borderStyle` `borderColor` `borderDimColor` `backgroundColor` `overflow`(visible|hidden) `overflowX`(visible|scroll) `overflowY`(scroll) `display`(flex|none) `mono` `blur`
+
+- `overflowY="scroll"`: Pane の中の 1 つの Box だけをスクロールさせる（いまはターミナル版だけ。他はツリー全体）。1 ツリー 1 つ、`height` を付けない、横に何も置かない
 
 - 数値の寸法はセル数（横は 1 文字、縦は 1 行）。文字列は `"50%"`。間隔は数値か `xs` `sm` `md` `lg` `xl`。
 - `borderStyle`: `single` `double` `round` `bold` `classic` `arrow` `dashed` `quote`
@@ -51,7 +53,7 @@
 - `<image>`・`<foreignObject>`・埋め込みフォント・CDATA は拒否される。アプリ版は書き直すと最大 2 倍ほど長くなるので、55,000 文字以下が安全。
 - フックは配色を知らないので、色は `<style>` に両方書いて `@media (prefers-color-scheme: dark)` で切り替える（アプリは今の配色を渡す ※実機で要確認）。
 **Raster**: `key` `columns`(1〜512) `rows`(1〜256) `cells`（base64 の u32 三つ組 `[codePoint, fg, bg]`。色は `0x00RRGGBB`、端末の既定色は `0x01000000`）
-**Image**: `source` `columns` `rows` `alt`
+**Image**: `key` `source`（`{ png }` / `{ rgba, width, height }` / `{ file, format }` / `{ shm, … }`） `columns` `rows`（1〜255） `alt`（必須）。アプリ版は png / rgba が静止画、file / shm と 4096px を超える PNG は alt。ターミナル版は kitty / Ghostty / iTerm2 3.5+ 以外で alt
 
 ## 色
 
@@ -66,7 +68,7 @@
 | --- | :-: | :-: | --- | --- |
 | Pane | ✓ | ✓ | `title` `isFocused` `bodyColumns` `placement` | widget はアプリ版のみ。ターミナルの dock はフルスクリーンかつ 110 列以上 |
 | AbovePrompt | ✓ | ✓ | `isWorking` `isCollapsed` `hasSurvey` `maxRows` `bodyColumns` | Mod ごとに 1 行。幅は `bodyColumns` |
-| BesidePrompt | ✓ | フルスクリーンのみ | — | Box / Text / Client のみ、hover 不可 |
+| BesidePrompt | ✓ | フルスクリーンのみ | — | Box / Text / Client のみ（ターミナル版は Image も）、hover 不可 |
 | StatusLine | – | ✓ | `text` | — |
 | Placed | – | ✓ | — | — |
 | ContextMenu | ✓ | – | `row` | Button / Link を返す |

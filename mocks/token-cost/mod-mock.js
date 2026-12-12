@@ -33,7 +33,7 @@
   const SITES = {
     Pane: { desktop: true, terminal: true, note: '$.ui.open({ id, title }) で開き { component: "Pane", requestId: id } で描く' },
     AbovePrompt: { desktop: true, terminal: true, note: 'プロンプトの上の帯。Mod ごとに 1 行' },
-    BesidePrompt: { desktop: true, terminal: 'fullscreen', note: 'プロンプトの右。Box / Text / Client のみ、hover 不可' },
+    BesidePrompt: { desktop: true, terminal: 'fullscreen', note: 'プロンプトの右。Box / Text / Client のみ（ターミナルは Image も）、hover 不可' },
     StatusLine: { desktop: false, terminal: true, note: 'プロンプト下のステータス行（e.props.text）' },
     Placed: { desktop: false, terminal: true, note: '$.ui.place({ id }) でトランスクリプト末尾に残す行' },
     ContextMenu: { desktop: true, terminal: false, note: '右クリックメニュー。Button / Link を返す' },
@@ -218,7 +218,7 @@
 
     if (t.missing) {
       if (ctx.inClient) { issue(sub, 'skip', `Client のツリーでは ${name} を使えない（使えるのは ${ctx.siteElements.join(' / ')}）`); return }
-      if (ALL_ELEMENTS.includes(name)) issue(sub, 'skip', `${name} は ${SURFACE_LABEL[ctx.surface]}にない要素（${ctx.surface === 'terminal' ? 'Svg → Raster / Unicode グリフ' : 'Raster / Image → Svg'} で代替）`)
+      if (ALL_ELEMENTS.includes(name)) issue(sub, 'skip', `${name} は ${SURFACE_LABEL[ctx.surface]}にない要素（${ctx.surface === 'terminal' ? 'Svg → Image / Raster / Unicode グリフ' : 'Raster → Image / Svg'} で代替）`)
       else issue(sub, 'skip', `${name} という要素はない`)
       return
     }
@@ -323,6 +323,7 @@
         if (n.props.overflow === 'hidden') bad.add('overflow: "hidden"')
       }
       if (t === 'Box' && n.props.overflowX === 'scroll') bad.add('overflowX="scroll"')
+      if (t === 'Box' && n.props.overflowY === 'scroll') bad.add('overflowY="scroll"')
       if (n.props.hover && n.props.hover.display) bad.add('hover の display')
       n.children.forEach(c => walk(c, false))
     }
@@ -336,6 +337,21 @@
     if (n.__next === NEXT) return true
     return n.$$ === ELEMENT ? n.children.some(containsNext) : false
   }
+
+  /** overflowY="scroll" の条件（型定義 BoxProps.overflowY）。破ったときの挙動は書かれていないので注意にとどめる。 */
+  function checkScrollY(node, ctx) {
+    if (ctx.site !== 'Pane') issue(ctx, 'silent', `overflowY="scroll" は Pane の中でだけ効く（${ctx.site} では効かない）`)
+    if (ctx.tree) {
+      ctx.tree.scrollY = (ctx.tree.scrollY || 0) + 1
+      if (ctx.tree.scrollY === 2) issue(ctx, 'warn', 'overflowY="scroll" の Box は 1 つのツリーに 1 つまで')
+    }
+    if (node.props.height !== undefined) issue(ctx, 'warn', 'overflowY="scroll" の Box には height を付けない（残りの行を使う）')
+  }
+
+  const scrollsY = n => n && n.$$ === ELEMENT && n.type && n.type.name === 'Box' && n.props.overflowY === 'scroll'
+
+  /** 端末のモックには Pane の行数がないので、スクロールする Box はこの行数で切って見せる。 */
+  const SCROLL_Y_ROWS = 12
 
   const RENDERERS = {
     Box(node, ctx) {
@@ -383,6 +399,18 @@
         n.classList.add('mm-scrollx')
         if (ctx.surface === 'desktop') { s.overflowX = 'auto'; s.flexWrap = 'nowrap' }
         else { s.overflow = 'hidden'; issue(ctx, 'info', 'overflowX="scroll" はターミナルでは横にスクロールせず、各行が端で切れる') }
+      }
+      if (p.overflowY === 'scroll') {
+        checkScrollY(node, ctx)
+        if (ctx.surface === 'desktop') issue(ctx, 'info', 'overflowY="scroll" はいまはターミナルだけ。アプリ版はツリー全体がスクロールする')
+        else if (ctx.site === 'Pane') {
+          s.overflowY = 'auto'
+          s.maxHeight = rw(SCROLL_Y_ROWS)
+          issue(ctx, 'info', `overflowY="scroll" の行数は Pane の残りで決まる。モックは ${SCROLL_Y_ROWS} 行で切って見せる`)
+        }
+      }
+      if ((p.flexDirection || 'row').startsWith('row') && node.children.some(scrollsY) && node.children.filter(c => c && c.$$ === ELEMENT).length > 1) {
+        issue(ctx, 'warn', 'overflowY="scroll" の Box の横には何も置かない（flexDirection="column" の中に置く）')
       }
       if (p.display === 'none') s.display = 'none'
       if (p.mono && ctx.surface === 'desktop') {
@@ -704,13 +732,56 @@
 
     Image(node, ctx) {
       const p = node.props
-      const n = el('div', 'mm-image')
+      for (const k of ['columns', 'rows']) {
+        if (p[k] !== undefined && !(Number.isInteger(p[k]) && p[k] >= 1 && p[k] <= 255)) issue(ctx, 'skip', `Image.${k} は 1〜255 の整数`)
+      }
+      const picture = readImageSource(p.source, ctx)
+      let url = null
+      if (ctx.surface === 'desktop') {
+        url = picture
+        issue(ctx, 'info', 'Image はアプリ版では png / rgba が静止画になる（file / shm、4096px を超える PNG、クラウドのセッションは alt の文字）')
+      } else issue(ctx, 'info', 'Image は kitty / Ghostty / iTerm2 3.5+（png / rgba はフルスクリーン時）だけで画像になり、他の端末では alt の文字が出る')
+      const n = url ? el('img', 'mm-picture') : el('div', 'mm-image')
       n.style.width = cw(p.columns || 10)
       n.style.height = rw(p.rows || 3)
-      n.textContent = `[画像] ${p.alt || ''}`
-      issue(ctx, 'info', 'Image は kitty / Ghostty / iTerm2 3.5+ だけで画像になり、他の端末では alt の文字が出る')
+      if (url) {
+        n.src = url
+        n.alt = p.alt || ''
+        n.style.objectFit = 'contain'
+        n.style.alignSelf = 'flex-start'
+      } else n.textContent = `[画像] ${p.alt || ''}`
       return n
     },
+  }
+
+  /** Image.source を調べ、ブラウザで描ける data URL を返す。アプリ版が alt にするもの（file / shm・大きすぎる PNG）は null。 */
+  function readImageSource(source, ctx) {
+    if (source === undefined) return null // 必須 props の指摘は呼び出し元が出す
+    const bad = message => { issue(ctx, 'skip', message); return null }
+    if (!source || typeof source !== 'object') return bad('Image.source は { png } / { rgba, width, height } / { file, format } / { shm, format, width, height }')
+    if (typeof source.file === 'string' || typeof source.shm === 'string') return null
+    const data = typeof source.png === 'string' ? source.png : source.rgba
+    if (typeof data !== 'string') return bad('Image.source には png / rgba / file / shm のどれかを書く')
+    let bin
+    try { bin = atob(data) } catch (_) { return bad('Image.source が base64 になっていない') }
+    if (bin.length > 2 * 1024 * 1024) return bad('Image.source はデコードして 2 MiB まで（1 つのツリーの Image の合計）')
+    if (typeof source.png === 'string') {
+      if (!bin.startsWith('\x89PNG') || bin.length < 24) return bad('Image.source.png が PNG ではない')
+      const side = at => ((bin.charCodeAt(at) << 24) | (bin.charCodeAt(at + 1) << 16) | (bin.charCodeAt(at + 2) << 8) | bin.charCodeAt(at + 3)) >>> 0
+      if (side(16) > 4096 || side(20) > 4096) return null
+      return `data:image/png;base64,${data}`
+    }
+    const { width, height } = source
+    if (![width, height].every(v => Number.isInteger(v) && v >= 1 && v <= 2048)) return bad('Image.source の width / height は 1〜2048')
+    if (bin.length !== width * height * 4) return bad(`Image.source.rgba の長さが width × height × 4 と合わない（${bin.length} / ${width * height * 4}）`)
+    const canvas = el('canvas')
+    canvas.width = width
+    canvas.height = height
+    const g = canvas.getContext('2d')
+    const pixels = g.createImageData(width, height)
+    for (let i = 0; i < bin.length; i++) pixels.data[i] = bin.charCodeAt(i)
+    g.putImageData(pixels, 0, 0)
+    return canvas.toDataURL()
   }
 
   function inlineMd(parent, text) {
@@ -1520,7 +1591,7 @@
         if (v.fullscreen) {
           const res = await run('BesidePrompt', {}, { requestId: 'beside' })
           const beside = el('div', 'mm-t-beside')
-          this.renderTreeInto(beside, res, Object.assign({ site: 'BesidePrompt', siteElements: ['Box', 'Text', 'Client'], noHover: true }, base), issues)
+          this.renderTreeInto(beside, res, Object.assign({ site: 'BesidePrompt', siteElements: ['Box', 'Text', 'Client', 'Image'], noHover: true }, base), issues)
           promptRow.appendChild(beside)
         } else issues.push({ level: 'info', where: `${SURFACE_LABEL[S]} › BesidePrompt`, message: 'BesidePrompt はターミナルのフルスクリーン時だけ描かれる。通常時の代わり（StatusLine / AbovePrompt）を用意する', site: 'BesidePrompt', surface: S })
       }

@@ -2,7 +2,7 @@
 
 Web（HTML / CSS）でよく使うリッチな表現（カード、バッジ、ツールチップ、タブ、モーダル、アニメーションなど）について、Claude Mod で表現できるかを調べた結果。
 
-- 対象ビルド: Claude Code 2.1.335（2026-12-09 時点）。根拠はエンジンの型定義（`claude-code/index.d.ts`）と plugin-authoring スキルの reference.md / look.md。
+- 対象ビルド: Claude Code 2.1.335（2026-12-09 時点）。根拠はエンジンの型定義（`claude-code/index.d.ts`）と plugin-authoring スキルの reference.md / look.md。写真（`Image`）と内側のスクロール領域の行は 2.1.345 の型定義に合わせた。
 - 前提: Mod の `ui.render` は **HTML でも CSS でもない**。Box / Text などの決まった要素と、決まった props だけでツリーを作る。CSS を直接書けるのは `Svg` の中（とテーマの背景）だけ。
 - 要素・props の一覧は [rich-display.md](rich-display.md)、グラフは mod-mock スキルの `kit/mod-charts.js` を参照。
 
@@ -23,9 +23,9 @@ Web（HTML / CSS）でよく使うリッチな表現（カード、バッジ、�
 
 **作りやすいもの**: カード（角丸の枠＋背景）、バッジ、数字のタイル、リスト、表、タブ、アコーディオン、モーダル、ツールチップ、トースト、通知、コードブロック（差分・コピー）、Markdown、グラフ、進捗バー、ショートカットキー。
 
-**工夫が必要なもの**: 影（`blur` で近似、アプリ版のみ）、発光、スライダーやドラッグ（`Client` の中だけ）、アニメーション（再描画・`Client`・Svg）、グラデーション（Svg の中かテーマの背景だけ）、アバター（イニシャルか Svg）。
+**工夫が必要なもの**: 影（`blur` で近似、アプリ版のみ）、発光、スライダーやドラッグ（`Client` の中だけ）、アニメーション（再描画・`Client`・Svg）、グラデーション（Svg の中かテーマの背景だけ）、アバター（イニシャル・Svg・Image）。
 
-**作れないもの**: 写真などのラスター画像（アプリ版）、動画、Web フォント、任意の CSS（`box-shadow`・`transition`・`grid`・`backdrop-filter` など）、iframe での Web ページ埋め込み、ファイル選択・日付選択などのネイティブ部品。
+**作れないもの**: 動画、Web フォント、任意の CSS（`box-shadow`・`transition`・`grid`・`backdrop-filter` など）、iframe での Web ページ埋め込み、ファイル選択・日付選択などのネイティブ部品。
 
 いちばん大きな違いは、**Box には角丸の半径・影・グラデーションの指定がない**こと。これらはテーマの `style`（会話の行だけ）か、`Svg` の中でしか使えない。
 
@@ -42,7 +42,7 @@ Web（HTML / CSS）でよく使うリッチな表現（カード、バッジ、�
 | グリッド（CSS grid） | ○ | `flexWrap="wrap"` + 子の `width`（セル数か `"50%"`） | ✓ | ✓ |
 | 2 カラム・サイドバー | ○ | 横並びの Box。画面の横に常駐させるなら Pane（dock） | ✓ | ✓（フルスクリーン 110 列以上で dock） |
 | 重ねる・浮かせる（z-index） | ○ | `position="absolute"` + `top/left/right/bottom`。周りを動かさずに上に描く | ✓ | ✓ |
-| 内側のスクロール領域 | △ | 縦のスクロールは Pane・帯がまるごと持つ。横は `overflowX="scroll"`（1 行 1 Text の表・グラフ向け、ターミナルは端で切る）。`$.ui.scroll` で位置を動かせる | △ | △ |
+| 内側のスクロール領域 | △ | 縦のスクロールは Pane・帯がまるごと持つ。ターミナル版の Pane では 1 つの Box だけを `overflowY="scroll"` でスクロールさせられる。横は `overflowX="scroll"`（1 行 1 Text の表・グラフ向け、ターミナルは端で切る）。`$.ui.scroll` で位置を動かせる | △ | △ |
 | sticky ヘッダー | × | Pane の見出しを使う。表の見出しの固定はできない | – | – |
 | リサイズできる分割ペイン | × | Pane の位置と幅はアプリが決める | – | – |
 | 全画面アプリ | ○ | `$.ui.open({ id, placement: 'full' })` | ✓ | ✓ |
@@ -72,7 +72,7 @@ Web（HTML / CSS）でよく使うリッチな表現（カード、バッジ、�
 | バッジ・チップ・ピル・タグ | ○ | `Box borderStyle="round" paddingX={1}` に Text。枠なしなら `Text backgroundColor` で前後に空白 | ✓ | ✓ |
 | 通知の件数バッジ（右上の丸） | ○ | 親に `key`、子に `position="absolute" top={-1} right={-1}` の小さな Box | ✓ | ✓ |
 | アイコン | ○ | Unicode のグリフ（◉ ✓ ✗ ▸ ⎇ ⏵）。アプリ版は小さな `Svg` も使える。アイコンフォントは不可 | ✓ | ✓（グリフのみ） |
-| アバター | △ | イニシャルを丸い Box か Svg の円に入れる。写真は不可 | △ | △ |
+| アバター | △ | イニシャルを丸い Box か Svg の円に入れる。写真は `Image`（四角のまま。丸く切り抜くなら画像側で） | △ | △ |
 | 区切り線（hr） | ○ | 枠の 1 辺だけは描けないので、`─` を並べた dim の Text | ✓ | ✓ |
 | 数字のタイル・KPI | ◎ | `Text size="title" tabular` + 補足の `dimColor` + スパークライン | ✓ | ✓（size は効かない） |
 | ステータスの点・ランプ | ◎ | `Text color="success"` の `●`、`◐ ○` | ✓ | ✓ |
@@ -168,7 +168,7 @@ Web（HTML / CSS）でよく使うリッチな表現（カード、バッジ、�
 
 | HTML の表現 | 判定 | Mod での作り方 | アプリ版 | ターミナル版 |
 | --- | :-: | --- | :-: | :-: |
-| 写真・PNG | △ | アプリ版は不可（Svg に `<image>` を入れると拒否される。ベクターで描き直す）。ターミナル版は `Image`（kitty / Ghostty / iTerm2 3.5+、他は alt） | × | ○ |
+| 写真・PNG | ○ | `Image`（PNG / RGBA）。ターミナル版は kitty / Ghostty / iTerm2 3.5+ 以外で alt。Svg に `<image>` を入れると拒否される | ✓ | ○ |
 | SVG のイラスト・図 | ◎ | `Svg`（131,072 文字まで、目安 55,000） | ✓ | – |
 | ドット絵・セルの絵 | ○ | ターミナル版は `Raster`。アプリ版は `Box mono` に文字で描くか Svg | ✓ | ✓ |
 | 動画 | × | – | – | – |

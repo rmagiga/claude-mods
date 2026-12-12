@@ -2,7 +2,7 @@
 
 Claude Code の Mod（関数フック型プラグイン）で表示をリッチにするための手段をまとめたドキュメント。
 
-- 対象ビルド: Claude Code 2.1.335（2026-12-09 時点）。API はまだアーリーアクセスで、リリースごとに変わる。
+- 対象ビルド: Claude Code 2.1.335（2026-12-09 時点）。要素の表（§2.1）・`Image`（§5.3）・`overflowY` は 2.1.345 の型定義に合わせた。API はまだアーリーアクセスで、リリースごとに変わる。
 - 一番正確な情報源は、エンジンが書き出す型定義 `mods/<mod>/.claude-plugin/types/claude-code/index.d.ts`（約3万行）。迷ったら `'ui.render'`、`BoxProps`、`ThemeStyle` などの名前で grep する。
 - このリポジトリの方針（CLAUDE.md）に合わせて、**アプリ版（desktop）→ ターミナル版（terminal）** の順に整理している。
 
@@ -54,12 +54,13 @@ on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
 | Svg | – | ✓ | ✓ | ✓ | ベクター画像（131,072 文字まで） |
 | Shader | – | ✓(※2) | ✓(※2) | – | GPU シェーダー（Backdrop 専用） |
 | Raster | ✓ | – | – | – | セルのグリッド（スパークライン、ヒートマップ、ピクセルアート） |
-| Image | ✓ | – | – | – | PNG/RGBA 画像（kitty / Ghostty / iTerm2 3.5+） |
+| Image | ✓ | ✓ | △(※3) | △(※3) | PNG/RGBA 画像（§5.3） |
 
 ※1 アプリ側が `draws` で対応を宣言した場合のみ。対応していなければ空の Box（Progress は Box と Text）になる。
 ※2 Backdrop の中だけで使える。
+※3 置けるが画像にはならず、常に `alt` の文字になる。
 
-> **ポイント**: Svg はアプリ版にしかなく、Raster / Image はターミナル版にしかない。「絵」を出すならサーフェスで分岐が必須（§6）。
+> **ポイント**: Svg はターミナル版になく、Raster はターミナル版にしかない。`Image` はどこにでも置けるが、画像になる条件がサーフェスで違う。「絵」を出すならサーフェスで分岐が必須（§6）。
 
 ### 2.2 リッチさに効く主な props
 
@@ -70,6 +71,7 @@ on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
 - ホバー: `key` と `hover: { … }` を付けた Box でホバー時のスタイルを変えられる。`display: 'none'` と `hover: { display: 'flex' }` を組み合わせるとツールチップ風のカードになる
 - 発光: `blur` を付けた Box をくっきりした文字の下に置くとグローになる（desktop ではぼかしが効き、他のサーフェスではくっきり描かれる）
 - 横スクロール: `overflowX="scroll"` の中に 1 行 1 `Text` を並べると、表やチャートの列がずれない
+- 縦の部分スクロール: Pane の中の 1 つの Box に `overflowY="scroll"` を付けると、その Box だけがスクロールし、上下の見出しや入力欄は動かない（いまはターミナル版だけ。他はツリー全体がスクロールする）。1 ツリーに 1 つ、`height` は付けず、横に何も置かない
 
 **Text**（`TextProps`）
 - `color`、`backgroundColor`、`dimColor`、`bold`、`italic`、`underline`、`strikethrough`、`inverse`
@@ -202,9 +204,17 @@ try {
 - `$.ui.blit({ requestId, key, … })` で、再描画パスを通さずにその場で塗り替えられる（アニメーション向き。フル再描画が秒間 10 回程度に制限されるのに比べて高頻度にできる）。
 - 最大 512 列 × 256 行。
 
-### 5.3 Image（terminal の画像）
+### 5.3 Image（画像）
 
-PNG / RGBA のバイト列、ファイル、共有メモリを描く。kitty / Ghostty は kitty graphics protocol、iTerm2 3.5+ は inline images で表示される。それ以外では `alt` のテキストになるので、**`alt` を意味のある文章にする**。
+`<Image source={{ png }} columns={40} rows={12} alt="p95" />`。大きさはセル数（`columns` / `rows` は 1〜255）。`source` は PNG / RGBA のバイト列（base64、1 ツリー合計でデコード後 2 MiB まで）、ファイル、共有メモリ。子・`hover`・`onPress` は持てない。
+
+| サーフェス | 描かれ方 |
+| --- | --- |
+| terminal | kitty / Ghostty は画像。iTerm2 3.5+ は `png` / `rgba` をフルスクリーン時だけ。それ以外は `alt` |
+| desktop | `png` / `rgba` は静止画（枠に収めて中央）。`file` / `shm`、4096px を超える PNG、クラウドのセッションは `alt` |
+| vscode / mobile | 常に `alt` |
+
+どこでも `alt` になり得るので、**`alt` を意味のある文章にする**。`$.ui.blit` での差し替えはターミナル版だけ。
 
 ### 5.4 Svg（アプリ版の絵）
 
@@ -225,7 +235,7 @@ CLAUDE.md の方針に沿って、まずアプリ版で完成させてからタ�
 | 観点 | アプリ版（desktop） | ターミナル版での代替 |
 | --- | --- | --- |
 | 絵・アイコン | Svg | Raster（ピクセル・点字）か Unicode グリフ（◉ ○ ● ✓ ✗ ▸ ▎） |
-| 画像 | Svg | Image（kitty / Ghostty / iTerm2）→ 使えなければ `alt` |
+| 画像 | Image（`png` / `rgba`）か Svg | Image（kitty / Ghostty / iTerm2）→ 使えなければ `alt` |
 | テーマ・背景 | `$.theme.set` | 描かれない。色は `ui.render` のツリーに直接持たせる（テーマキー推奨） |
 | 会話行のスタイル | `style` | UserMessage / AssistantMessage を `ui.render` で包む（背景色付きの Box + padding） |
 | 幅 | ピクセルで柔軟 | `e.props.bodyColumns` / `e.viewport.columns` に合わせる。全角文字は 2 セル幅になる点に注意 |
